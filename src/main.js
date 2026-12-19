@@ -1,5 +1,8 @@
 import * as THREE from 'three';
 import { loadWorld, groundTexture, buildCity, makeCollider, isWaterAt, urbanField } from './world.js';
+import { sunPosition, sunDir, buildPalms, buildParkedCars } from './extras.js';
+import { buildStreet } from './props.js';
+import { MODULES } from './modules/manifest.js';
 
 const $ = (s) => document.querySelector(s);
 const isTouch = matchMedia('(pointer:coarse)').matches || 'ontouchstart' in window;
@@ -51,7 +54,7 @@ const sky = new THREE.Mesh(
         float h = clamp(d.y*1.15+0.06, 0.0, 1.0);
         vec3 c = mix(uBot, uTop, pow(h, 0.62));
         float sd = max(dot(d, normalize(uSun)), 0.0);
-        c += uSunCol * pow(sd, 900.0) * 3.4 * (1.0-uNight*0.85);
+        c += uSunCol * pow(sd, 900.0) * 3.4 * (1.0-uNight);
         c += uSunCol * pow(sd, 7.0) * 0.16 * (1.0-uNight);
         gl_FragColor = vec4(c, 1.0);
       }`
@@ -101,14 +104,30 @@ function facadeTexture() {
   const bays = 4, floors = 4;
   for (let f = 0; f < floors; f++) {
     for (let b = 0; b < bays; b++) {
-      const x = b * (W / bays) + 5, y = f * (H / floors) + 7;
-      const w = W / bays - 10, h = H / floors - 13;
-      c.fillStyle = f % 2 ? '#6d7681' : '#5c6470';
-      c.fillRect(x, y, w, h);
-      c.fillStyle = 'rgba(255,255,255,0.16)';
-      c.fillRect(x, y, w, 3);
-      c.fillStyle = 'rgba(0,0,0,0.14)';
-      c.fillRect(x, y + h - 3, w, 3);
+      const bw = W / bays, fh = H / floors;
+      const x = b * bw + 6, y = f * fh + 8;
+      const w = bw - 12, h = fh - 15;
+      const wide = (b + f) % 3 === 0;
+      const ww = wide ? w : w * 0.62;
+      c.fillStyle = f % 2 ? '#59626d' : '#48505a';
+      c.fillRect(x, y, ww, h);
+      c.fillStyle = 'rgba(190,205,220,0.20)';
+      c.fillRect(x, y, ww, h * 0.34);
+      c.fillStyle = 'rgba(255,255,255,0.13)';
+      c.fillRect(x, y, ww, 2);
+      if (!wide) {
+        // balcony rail beside a narrow window
+        c.fillStyle = 'rgba(120,116,108,0.55)';
+        c.fillRect(x + ww + 2, y + h * 0.45, w - ww - 2, 2);
+        c.fillRect(x + ww + 2, y + h * 0.72, w - ww - 2, 2);
+        c.fillStyle = 'rgba(90,88,84,0.5)';
+        c.fillRect(x + ww + 2, y + h * 0.45, 1.5, h * 0.27);
+        c.fillRect(x + w - 1.5, y + h * 0.45, 1.5, h * 0.27);
+      }
+      if ((b * 3 + f) % 5 === 0) {
+        c.fillStyle = 'rgba(210,208,200,0.7)';
+        c.fillRect(x + ww * 0.15, y + h * 0.78, ww * 0.3, h * 0.16);
+      }
     }
   }
   c.fillStyle = 'rgba(0,0,0,0.10)';
@@ -120,8 +139,36 @@ function facadeTexture() {
   return t;
 }
 
+function facadeLit() {
+  const W = 128, H = 128;
+  const cv = document.createElement('canvas');
+  cv.width = W; cv.height = H;
+  const c = cv.getContext('2d');
+  c.fillStyle = '#000'; c.fillRect(0, 0, W, H);
+  const bays = 4, floors = 4;
+  let sd = 99;
+  const r = () => (sd = (sd * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff;
+  for (let f = 0; f < floors; f++) {
+    for (let b = 0; b < bays; b++) {
+      if (r() > 0.42) continue;
+      const bw = W / bays, fh = H / floors;
+      const wide = (b + f) % 3 === 0;
+      const x = b * bw + 6, y = f * fh + 8;
+      const w = wide ? bw - 12 : (bw - 12) * 0.62;
+      const h = fh - 15;
+      const warm = 0.65 + r() * 0.35;
+      c.fillStyle = `rgba(255,${Math.round(180 * warm)},${Math.round(90 * warm)},1)`;
+      c.fillRect(x, y, w, h);
+    }
+  }
+  const t = new THREE.CanvasTexture(cv);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
 const mats = {
-  building: new THREE.MeshLambertMaterial({ vertexColors: true, map: facadeTexture() }),
+  building: new THREE.MeshLambertMaterial({ vertexColors: true, map: facadeTexture(), emissiveMap: facadeLit(), emissive: new THREE.Color(0xffbb66), emissiveIntensity: 0 }),
   roof: new THREE.MeshLambertMaterial({ vertexColors: true }),
   road: new THREE.MeshLambertMaterial({ vertexColors: true }),
   kerb: new THREE.MeshLambertMaterial({ vertexColors: true }),
@@ -147,6 +194,91 @@ function poolTexture() {
 
 /* ---------------------------------------------------------------- cars */
 let carMesh = null, carPaths = [], carState = [];
+let nightFX = null;
+
+/* light halos, blue lamp strings, headlights and tail lights */
+function buildNightFX(w, city, scene) {
+  const mk = (n) => new THREE.BufferGeometry();
+  const tex = (() => {
+    const S2 = 64, cv = document.createElement('canvas');
+    cv.width = cv.height = S2;
+    const c = cv.getContext('2d');
+    const g = c.createRadialGradient(S2 / 2, S2 / 2, 0, S2 / 2, S2 / 2, S2 / 2);
+    g.addColorStop(0, 'rgba(255,255,255,1)');
+    g.addColorStop(0.25, 'rgba(255,240,210,0.55)');
+    g.addColorStop(1, 'rgba(255,220,160,0)');
+    c.fillStyle = g; c.fillRect(0, 0, S2, S2);
+    return new THREE.CanvasTexture(cv);
+  })();
+
+  // warm halos at every lamp head
+  const lampPos = city.lampHeads || [];
+  const g1 = new THREE.BufferGeometry();
+  g1.setAttribute('position', new THREE.Float32BufferAttribute(lampPos, 3));
+  const m1 = new THREE.PointsMaterial({
+    map: tex, size: 6.5, sizeAttenuation: true, transparent: true, opacity: 0,
+    blending: THREE.AdditiveBlending, depthWrite: false, color: 0xffcf8a, fog: true
+  });
+  const halos = new THREE.Points(g1, m1);
+  halos.frustumCulled = false;
+  scene.add(halos);
+
+  // blue decorative strings on the lamp posts
+  const g2 = new THREE.BufferGeometry();
+  const bp = [];
+  for (let i = 0; i < lampPos.length; i += 3) {
+    const x = lampPos[i], y = lampPos[i + 1], z = lampPos[i + 2];
+    for (let k = 0; k < 5; k++) bp.push(x, y - 1.0 - k * 0.55, z);
+  }
+  g2.setAttribute('position', new THREE.Float32BufferAttribute(bp, 3));
+  const m2 = new THREE.PointsMaterial({
+    map: tex, size: 1.5, sizeAttenuation: true, transparent: true, opacity: 0,
+    blending: THREE.AdditiveBlending, depthWrite: false, color: 0x66aaff, fog: true
+  });
+  const strings = new THREE.Points(g2, m2);
+  strings.frustumCulled = false;
+  scene.add(strings);
+
+  // headlights / tail lights for the moving cars
+  const g3 = new THREE.BufferGeometry();
+  g3.setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array(34 * 3), 3));
+  const m3 = new THREE.PointsMaterial({
+    map: tex, size: 3.4, sizeAttenuation: true, transparent: true, opacity: 0,
+    blending: THREE.AdditiveBlending, depthWrite: false, color: 0xfff4d8, fog: true
+  });
+  const heads = new THREE.Points(g3, m3);
+  heads.frustumCulled = false;
+  scene.add(heads);
+
+  const g4 = new THREE.BufferGeometry();
+  g4.setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array(34 * 3), 3));
+  const m4 = new THREE.PointsMaterial({
+    map: tex, size: 2.6, sizeAttenuation: true, transparent: true, opacity: 0,
+    blending: THREE.AdditiveBlending, depthWrite: false, color: 0xff2a1a, fog: true
+  });
+  const tails = new THREE.Points(g4, m4);
+  tails.frustumCulled = false;
+  scene.add(tails);
+
+  return {
+    set(t) {
+      m1.opacity = 0.85 * t;
+      m2.opacity = 0.75 * t;
+      m3.opacity = 0.9 * t;
+      m4.opacity = 0.9 * t;
+    },
+    updateCars(list) {
+      const a = g3.attributes.position.array, b = g4.attributes.position.array;
+      for (let i = 0; i < list.length && i < 34; i++) {
+        const c = list[i];
+        a[i * 3] = c.hx; a[i * 3 + 1] = 0.75; a[i * 3 + 2] = c.hz;
+        b[i * 3] = c.tx; b[i * 3 + 1] = 0.72; b[i * 3 + 2] = c.tz;
+      }
+      g3.attributes.position.needsUpdate = true;
+      g4.attributes.position.needsUpdate = true;
+    }
+  };
+}
 
 function buildCars(w, roadSegs) {
   const geo = new THREE.BoxGeometry(1, 1, 1);
@@ -200,6 +332,9 @@ function updateCars(dt) {
     const px = c.x1 + dx * c.t, pz = c.z1 + dz * c.t;
     const nx = -dz / len * c.lane * c.dir, nz = dx / len * c.lane * c.dir;
     const yaw = Math.atan2(dx * c.dir, dz * c.dir);
+    const fx = Math.sin(yaw), fz = Math.cos(yaw);
+    c.hx = px + nx + fx * 2.2; c.hz = pz + nz + fz * 2.2;
+    c.tx = px + nx - fx * 2.2; c.tz = pz + nz - fz * 2.2;
     _q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw);
     _v3.set(px + nx, 0.12, pz + nz);
     _m4.compose(_v3, _q, _s3);
@@ -352,10 +487,10 @@ function applyTimeOfDay(t) {
   skyU.uBot.value.copy(dayBot).lerp(nBot, t);
   skyU.uNight.value = t;
 
-  hemi.intensity = 0.72 * (1 - t) + 0.14 * t;
+  hemi.intensity = 0.72 * (1 - t) + 0.26 * t;
   hemi.color.setHex(0xcfe3f5).lerp(new THREE.Color(0x1a2740), t);
   sun.intensity = 1.15 * (1 - t);
-  amb.intensity = 0.55 * t;
+  amb.intensity = 0.72 * t;
   amb.color.setHex(0x2b3f57);
 
   scene.fog.color.copy(new THREE.Color(0xcfd9e2)).lerp(new THREE.Color(0x0a121c), t);
@@ -363,7 +498,10 @@ function applyTimeOfDay(t) {
   scene.fog.far = 620 - 180 * t;
 
   if (mats.lampHead) mats.lampHead.color.setRGB(0.33 + 0.67 * t, 0.32 + 0.62 * t, 0.29 + 0.42 * t);
-  if (mats.pool) mats.pool.opacity = 0.9 * t;
+  if (mats.building) mats.building.emissiveIntensity = 1.35 * t;
+  if (mats.lit) mats.lit.opacity = 0.55 + 0.45 * t;
+  if (nightFX) nightFX.set(t);
+  if (mats.pool) mats.pool.opacity = 1.0 * t;
   starMat.opacity = Math.max(0, t * 1.25 - 0.25);
   renderer.toneMappingExposure = 0.92 - 0.18 * t;
 }
@@ -440,7 +578,9 @@ function tick(now) {
   sky.position.copy(camera.position);
   stars.position.copy(camera.position);
 
+  for (const m of (S.modules || [])) { if (typeof m.update === 'function') m.update(dt, camera); }
   updateCars(dt);
+  if (nightFX) nightFX.updateCars(carState);
   updateLabels();
 
   // smooth day/night
@@ -472,14 +612,47 @@ async function boot() {
     map: poolTexture(), transparent: true, opacity: 0, depthWrite: false,
     blending: THREE.AdditiveBlending, fog: true
   });
-  mats.ground = new THREE.MeshLambertMaterial({ map: groundTexture(w, urbanField(w)) });
-
-  const gw = w.X1 - w.X0, gd = w.Z1 - w.Z0;
-  const gg = new THREE.PlaneGeometry(gw, gd, 1, 1);
-  gg.rotateX(-Math.PI / 2);
-  groundMesh = new THREE.Mesh(gg, mats.ground);
-  groundMesh.position.set((w.X0 + w.X1) / 2, 0, (w.Z0 + w.Z1) / 2);
-  scene.add(groundMesh);
+  // ground: real Esri World Imagery, in four quadrants so the first paint needs one texture
+  const GW = w.X1 - w.X0, GD = w.Z1 - w.Z0;
+  const groundMats = [];
+  const groundMeshes = [];
+  for (let qy = 0; qy < 2; qy++) {
+    for (let qx = 0; qx < 2; qx++) {
+      const gw = GW / 2, gd = GD / 2;
+      const g = new THREE.PlaneGeometry(gw, gd, 1, 1);
+      g.rotateX(-Math.PI / 2);
+      const mat = new THREE.MeshLambertMaterial({ color: 0x9d9483 });
+      const m = new THREE.Mesh(g, mat);
+      m.position.set(w.X0 + gw * (qx + 0.5), 0, w.Z0 + gd * (qy + 0.5));
+      m.renderOrder = -1;
+      scene.add(m);
+      groundMats[qy * 2 + qx] = mat;
+      groundMeshes[qy * 2 + qx] = m;
+    }
+  }
+  const texLoader = new THREE.TextureLoader();
+  const loadQuad = (i) => {
+    if (!groundMats[i] || groundMats[i].map) return;
+    texLoader.load('data/ground_' + i + '.webp', (tex) => {
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+      tex.minFilter = THREE.LinearMipmapLinearFilter;
+      groundMats[i].map = tex;
+      groundMats[i].color.set(0xffffff);
+      groundMats[i].needsUpdate = true;
+    }, undefined, () => {
+      if (!groundMats[i].userData.fb) {
+        groundMats[i].userData.fb = true;
+        groundMats[i].map = groundTexture(w, urbanField(w));
+        groundMats[i].color.set(0xffffff);
+        groundMats[i].needsUpdate = true;
+      }
+    });
+  };
+  // the quadrant the walker starts in first
+  const sq = (w.spawn.z > (w.Z0 + w.Z1) / 2 ? 1 : 0) * 2 + (w.spawn.x > (w.X0 + w.X1) / 2 ? 1 : 0);
+  loadQuad(sq);
+  setTimeout(() => { for (let i = 0; i < 4; i++) loadQuad(i); }, 900);
 
   prog(0.74);
   await new Promise((r) => setTimeout(r, 16));
@@ -490,6 +663,24 @@ async function boot() {
   buildLabels(w.labels || []);
   S.blocked = makeCollider(w, S.city.collide);
   buildCars(w, S.city.roadSegs);
+  const pois = await (await fetch('data/pois.json')).json();
+  const street = buildStreet(w, pois, (x, z) => S.blocked(x, z, 0.55), scene);
+  mats.lit = street.litMat;
+  S.city.stats.props = street.counts;
+  nightFX = buildNightFX(w, S.city, scene);
+
+  S.modules = [];
+  for (const m of MODULES) {
+    try {
+      const r = m.build(scene, w, THREE, { mats, spawn: w.spawn, blocked: S.blocked, city: S.city, renderer });
+      if (r) S.modules.push({ name: m.name || 'module', ...r });
+    } catch (e) { console.warn('module failed', m.name, e); }
+  }
+  S.city.stats.modules = S.modules.map((m) => m.name);
+  const palms = buildPalms(w, (x, z) => S.blocked(x, z, 0.6), scene);
+  const parked = buildParkedCars(w, (x, z) => S.blocked(x, z, 0.4), scene);
+  S.city.stats.palms = palms ? palms.count : 0;
+  S.city.stats.parked = parked ? parked.count : 0;
 
   // spawn
   S.px = w.spawn.x; S.pz = w.spawn.z; S.yaw = w.spawn.h || 0;
@@ -505,6 +696,18 @@ async function boot() {
   }
   camera.position.set(S.px, S.py, S.pz);
 
+  // sun where it actually is over Suez at this moment
+  const now = new Date();
+  const sp = sunPosition(now, 29.9700, 32.5350);
+  const dir = sunDir(Math.max(0.12, sp.alt), sp.az);
+  sun.position.copy(dir).multiplyScalar(900);
+  sun.target.position.set(0, 0, 0);
+  scene.add(sun.target);
+  skyU.uSun.value.copy(dir);
+  const warm = Math.min(1, Math.max(0, 1 - sp.alt / 0.55));
+  sun.color.setRGB(1, 0.96 - 0.2 * warm, 0.86 - 0.36 * warm);
+  skyU.uSunCol.value.setRGB(1, 0.95 - 0.22 * warm, 0.8 - 0.35 * warm);
+  S.city.stats.sunAlt = +(sp.alt * 180 / Math.PI).toFixed(1);
   applyTimeOfDay(0);
   prog(1);
 
@@ -516,7 +719,7 @@ async function boot() {
   }, 120);
 
   const stats = S.city.stats;
-  window.__suez = { S, stats, renderer, scene, camera };
+  window.__suez = { S, stats, renderer, scene, camera, groundMats };
   console.log('suez ready', stats);
 }
 

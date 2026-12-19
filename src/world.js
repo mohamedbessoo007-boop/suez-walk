@@ -368,8 +368,9 @@ export function buildCity(w, scene, mats) {
   /* street lamps along the main roads */
   const lampBuf = new Buf(), headBuf = new Buf(), poolBuf = new Buf();
   const pools = [];
+  const lampHeads = [];
   for (const r of w.roads) {
-    if (r.cls > 4) continue;
+    if (r.cls > 5) continue;
     const p = r.pts, n = p.length / 2;
     let acc = 0;
     for (let i = 0; i < n - 1; i++) {
@@ -392,7 +393,8 @@ export function buildCity(w, scene, mats) {
         const ax = px - nxv * 0.9, az = pz - nzv * 0.9;
         headBuf.quad([ax - 0.28, H - 0.18, az - 0.28], [ax + 0.28, H - 0.18, az - 0.28],
                      [ax + 0.28, H, az + 0.28], [ax - 0.28, H, az + 0.28], [0, -1, 0], [1, 0.94, 0.78]);
-        const R = 9;
+        lampHeads.push(ax, H - 0.05, az);
+        const R = 13.0;
         poolBuf.quad([px - R, 0.2, pz - R], [px + R, 0.2, pz - R],
                      [px + R, 0.2, pz + R], [px - R, 0.2, pz + R], [0, 1, 0], [1, 1, 1]);
         pools.push(px, pz);
@@ -425,7 +427,7 @@ export function buildCity(w, scene, mats) {
   scene.add(group);
 
   return {
-    group, roadSegs, headMesh, poolMesh,
+    group, roadSegs, headMesh, poolMesh, lampHeads,
     collide,
     stats: { meshes, buildings: w.buildings.length, roads: w.roads.length, lamps: pools.length / 2 }
   };
