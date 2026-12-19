@@ -37,13 +37,46 @@ await page.waitForFunction('window.__suez && window.__suez.cine', { timeout: 120
 const info = await page.evaluate(() => window.__suez.cineInfo);
 console.log('cine path', JSON.stringify(info));
 
+const CABIN = process.env.CABIN === '1';
+if (CABIN) {
+  const ok = await page.evaluate(() => {
+    const z = window.__suez, S = z.S;
+    document.querySelector('#intro').classList.add('hide');
+    S.running = true;
+    S.mode = 'drive';
+    S.night = 1; S.nightTarget = 1;
+    z.applyNight(1);
+    for (const m of S.modules) if (m.setNight) m.setNight(1, true);
+    z.camera.fov = 80; z.camera.updateProjectionMatrix();
+    S.carRig.rig.visible = true;
+    S.carRig.beamMat.opacity = 0.9;
+    z.renderer.shadowMap.enabled = false;
+    window.__driveFrame = (t) => {
+      const realRender = z.renderer.render.bind(z.renderer);
+      z.renderer.render = () => {};
+      z.cine(t);
+      z.renderer.render = realRender;
+      const c = z.camera, m = c.matrixWorld.elements;
+      S.px = c.position.x; S.pz = c.position.z; S.py = 1.22;
+      S.yaw = Math.atan2(-m[8], -m[10]);
+      S.pitch = -0.015;
+      S.driveSpeed = 8.5;
+      z.driveTick(1 / 60, 0.30, 1);
+      z.renderer.render(z.scene, c);
+      return true;
+    };
+    return !!S.carRig;
+  });
+  console.log('cabin rig', ok);
+}
+
 const N = Math.round(FPS * SECS);
 const COUNT = +(process.env.COUNT || N);
 const END = Math.min(N, START + COUNT);
 const t0 = Date.now();
 for (let i = START; i < END; i++) {
   const t = i / FPS;
-  await page.evaluate((tt) => window.__suez.cine(tt), t);
+  await page.evaluate((tt) => (window.__driveFrame ? window.__driveFrame(tt) : window.__suez.cine(tt)), t);
   await page.screenshot({ path: path.join(OUT, 'f' + String(i).padStart(4, '0') + '.jpg'), type: 'jpeg', quality: 92 });
   if ((i - START) % 20 === 0) {
     const el = (Date.now() - t0) / 1000;

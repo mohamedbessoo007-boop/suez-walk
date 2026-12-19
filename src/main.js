@@ -610,99 +610,157 @@ function driveTick(dt, mx, mz) {
     rig.wheel.rotation.z = steer * 1.6;
     const kmh = Math.round(Math.abs(S.driveSpeed) * 3.6);
     rig.drawGauge(kmh, S.driveSpeed < -0.2 ? 'R' : (Math.abs(S.driveSpeed) < 0.2 ? 'N' : 'D'));
-    rig.glowMat.opacity = 0.6 * S.night;
+    rig.setNight(S.night);
   }
 }
 
 function buildCarRig() {
   const rig = new THREE.Group();
-  const dark = new THREE.MeshBasicMaterial({ color: 0x232830 });
-  const trim = new THREE.MeshBasicMaterial({ color: 0x3a4149 });
-  const dashMat = new THREE.MeshBasicMaterial({ color: 0x2a3038 });
+  // driver's eye sits left of the car's centre line, so shift the shell right:
+  // that puts the wheel and the dials where a driver actually sees them
+  rig.position.set(0.30, 0, 0);
 
-  // dashboard: sits below the sight line, its top lip just under the glass
-  const dash = new THREE.Mesh(new THREE.BoxGeometry(1.96, 1.15, 0.72), dashMat);
-  dash.position.set(0, -0.80, -1.32);
-  rig.add(dash);
-  const lip = new THREE.Mesh(new THREE.BoxGeometry(1.90, 0.05, 0.22), trim);
-  lip.position.set(0, -0.24, -1.40);
-  rig.add(lip);
-  const dashTop = new THREE.Mesh(new THREE.BoxGeometry(1.92, 0.06, 0.55),
-    new THREE.MeshBasicMaterial({ color: 0x39404a }));
-  dashTop.position.set(0, -0.225, -1.20);
-  rig.add(dashTop);
-  const console_ = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.16, 0.30), trim);
-  console_.position.set(0, -0.30, -1.06);
-  rig.add(console_);
-  const vents = new THREE.Mesh(new THREE.BoxGeometry(0.60, 0.05, 0.03),
-    new THREE.MeshBasicMaterial({ color: 0x1b2027 }));
-  vents.position.set(0.42, -0.24, -0.96);
-  rig.add(vents);
+  const tints = [];
+  const mk = (day, night, rough) => {
+    const m = new THREE.MeshBasicMaterial({ color: day });
+    tints.push({ m, day: new THREE.Color(day), night: new THREE.Color(night) });
+    return m;
+  };
+  const frameMat = mk(0x151a20, 0x0d1115);   // pillars, rails, roof lining edge
+  const dashMat  = mk(0x20262d, 0x14181d);   // dash face
+  const padMat   = mk(0x3b434d, 0x242b33);   // dash top pad
+  const trimMat  = mk(0x4d5762, 0x2c343d);   // brushed trim strip
+  const doorMat  = mk(0x272e36, 0x181d23);   // door cards
+  const binMat   = mk(0x101418, 0x0a0d10);   // cluster binnacle
+  const seatMat  = mk(0x2b3239, 0x1a1f25);   // seat back edges
 
-  // windscreen surround
-  const railB = new THREE.Mesh(new THREE.BoxGeometry(1.96, 0.05, 0.08), dark);
-  railB.position.set(0, -0.21, -1.47);
+  // ---- windscreen: thin bottom rail and a slim top rail, so the glass reads clean
+  const railB = new THREE.Mesh(new THREE.BoxGeometry(1.94, 0.035, 0.10), frameMat);
+  railB.position.set(0, -0.245, -1.44);
   rig.add(railB);
-  const railT = new THREE.Mesh(new THREE.BoxGeometry(2.02, 0.08, 0.13), dark);
-  railT.position.set(0, 0.32, -1.34);
+  const railT = new THREE.Mesh(new THREE.BoxGeometry(2.00, 0.055, 0.10), frameMat);
+  railT.position.set(0, 0.325, -1.33);
   rig.add(railT);
+
+  // ---- A-pillars
   for (const sx of [-1, 1]) {
-    const pil = new THREE.Mesh(new THREE.BoxGeometry(0.10, 0.72, 0.11), dark);
-    pil.position.set(sx * 0.91, 0.05, -1.34);
-    pil.rotation.z = sx * 0.13;
+    const pil = new THREE.Mesh(new THREE.BoxGeometry(0.085, 0.60, 0.10), frameMat);
+    pil.position.set(sx * 0.93, 0.04, -1.36);
+    pil.rotation.z = sx * 0.11;
     rig.add(pil);
   }
-  const roof = new THREE.Mesh(new THREE.BoxGeometry(2.04, 0.05, 0.62), trim);
-  roof.position.set(0, 0.36, -0.30);
-  rig.add(roof);
 
-  // door cards and window sills down each side
+  // ---- roof and sun visors
+  const roof = new THREE.Mesh(new THREE.BoxGeometry(2.02, 0.05, 0.58), doorMat);
+  roof.position.set(0, 0.365, -0.32);
+  rig.add(roof);
   for (const sx of [-1, 1]) {
-    const card = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.40, 1.15), trim);
-    card.position.set(sx * 0.96, -0.44, -0.92);
-    rig.add(card);
-    const sill = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.055, 1.15), dark);
-    sill.position.set(sx * 0.96, -0.22, -0.92);
-    rig.add(sill);
-  }
-  for (const sx of [-1, 1]) {
-    const visor = new THREE.Mesh(new THREE.BoxGeometry(0.74, 0.025, 0.22), trim);
-    visor.position.set(sx * 0.42, 0.255, -1.28);
-    visor.rotation.x = 0.14;
+    const visor = new THREE.Mesh(new THREE.BoxGeometry(0.70, 0.022, 0.20), doorMat);
+    visor.position.set(sx * 0.44, 0.295, -1.28);
+    visor.rotation.x = 0.13;
     rig.add(visor);
   }
 
-  // interior mirror
-  const mir = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.065, 0.02),
-    new THREE.MeshBasicMaterial({ color: 0x39434e }));
-  mir.position.set(0.04, 0.265, -1.20);
-  rig.add(mir);
+  // ---- interior mirror
+  const mirGlass = new THREE.Mesh(new THREE.BoxGeometry(0.21, 0.062, 0.012),
+    mk(0x3d4954, 0x2a3742));
+  mirGlass.position.set(0.16, 0.288, -1.22);
+  rig.add(mirGlass);
+  const mirStalk = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.05, 0.02), frameMat);
+  mirStalk.position.set(0.16, 0.335, -1.24);
+  rig.add(mirStalk);
 
-  // steering wheel, turns with the input
+  // ---- dashboard: a soft top pad over a darker face, with a trim strip between them
+  const dash = new THREE.Mesh(new THREE.BoxGeometry(1.94, 0.80, 0.56), dashMat);
+  dash.position.set(0, -0.64, -1.30);
+  rig.add(dash);
+  const pad = new THREE.Mesh(new THREE.BoxGeometry(1.96, 0.07, 0.60), padMat);
+  pad.position.set(0, -0.245, -1.22);
+  rig.add(pad);
+  const strip = new THREE.Mesh(new THREE.BoxGeometry(1.96, 0.022, 0.03), trimMat);
+  strip.position.set(0, -0.285, -0.955);
+  rig.add(strip);
+
+  // ---- instrument binnacle, right in front of the driver
+  const bin = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.19, 0.16), binMat);
+  bin.position.set(-0.36, -0.165, -1.12);
+  rig.add(bin);
+  const hood = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.03, 0.20), padMat);
+  hood.position.set(-0.36, -0.075, -1.11);
+  hood.rotation.x = 0.16;
+  rig.add(hood);
+
+  // ---- centre stack with a small screen and vents
+  const stack = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.30, 0.10), trimMat);
+  stack.position.set(0.30, -0.40, -1.04);
+  rig.add(stack);
+  const ctex = (() => {
+    const cv = document.createElement('canvas'); cv.width = 128; cv.height = 80;
+    const c = cv.getContext('2d');
+    c.fillStyle = '#0b1620'; c.fillRect(0, 0, 128, 80);
+    c.strokeStyle = '#2b3d4d'; c.lineWidth = 2; c.strokeRect(1, 1, 126, 78);
+    c.fillStyle = '#5fa8d3'; c.font = 'bold 20px system-ui, sans-serif'; c.textAlign = 'center';
+    c.fillText('السويس', 64, 34);
+    c.fillStyle = '#3f6d8c'; c.font = '12px system-ui, sans-serif';
+    c.fillText('CORniche', 64, 58);
+    return new THREE.CanvasTexture(cv);
+  })();
+  const screen = new THREE.Mesh(new THREE.PlaneGeometry(0.20, 0.125),
+    new THREE.MeshBasicMaterial({ map: ctex }));
+  screen.position.set(0.30, -0.36, -0.985);
+  screen.rotation.x = -0.30;
+  rig.add(screen);
+  for (const sx of [0.30, 0.68]) {
+    const vent = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.045, 0.03), binMat);
+    vent.position.set(sx, -0.235, -0.97);
+    rig.add(vent);
+  }
+
+  // ---- door cards, window sills and the seat edges at the sides
+  for (const sx of [-1, 1]) {
+    const card = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.42, 1.10), doorMat);
+    card.position.set(sx * 0.96, -0.45, -0.92);
+    rig.add(card);
+    const sill = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.05, 1.10), frameMat);
+    sill.position.set(sx * 0.96, -0.225, -0.92);
+    rig.add(sill);
+    const arm = new THREE.Mesh(new THREE.BoxGeometry(0.10, 0.045, 0.34), trimMat);
+    arm.position.set(sx * 0.95, -0.34, -0.78);
+    rig.add(arm);
+    const seat = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.34, 0.10), seatMat);
+    seat.position.set(sx * 0.62, -0.42, -0.30);
+    rig.add(seat);
+  }
+
+  // ---- steering column and wheel
+  const column = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.055, 0.30, 10), binMat);
+  column.position.set(-0.36, -0.33, -0.86);
+  column.rotation.x = Math.PI / 2 - 0.5;
+  rig.add(column);
+
   const wheel = new THREE.Group();
-  wheel.add(new THREE.Mesh(new THREE.TorusGeometry(0.155, 0.018, 8, 20),
-    new THREE.MeshLambertMaterial({ color: 0x101215 })));
+  const rim = new THREE.Mesh(new THREE.TorusGeometry(0.143, 0.016, 8, 22), mk(0x0e1114, 0x090b0d));
+  wheel.add(rim);
   for (let i = 0; i < 3; i++) {
-    const spoke = new THREE.Mesh(new THREE.BoxGeometry(0.30, 0.018, 0.018), trim);
+    const spoke = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.017, 0.016), trimMat);
     spoke.rotation.z = i * Math.PI / 3;
     wheel.add(spoke);
   }
-  const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.026, 10), trim);
+  const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.038, 0.038, 0.024, 10), trimMat);
   hub.rotation.x = Math.PI / 2;
   wheel.add(hub);
-  wheel.position.set(-0.30, -0.375, -0.80);
-  wheel.rotation.x = -0.50;
+  wheel.position.set(-0.36, -0.435, -0.88);
+  wheel.rotation.x = -0.42;
   rig.add(wheel);
 
-  // instrument cluster behind the wheel
+  // ---- dials: one canvas in front of the driver
   const gc = document.createElement('canvas');
   gc.width = 256; gc.height = 96;
   const gtex = new THREE.CanvasTexture(gc);
-  const gauge = new THREE.Mesh(new THREE.PlaneGeometry(0.30, 0.11),
+  const gauge = new THREE.Mesh(new THREE.PlaneGeometry(0.34, 0.125),
     new THREE.MeshBasicMaterial({ map: gtex, transparent: true }));
-  gauge.position.set(-0.235, -0.185, -0.965);
-  gauge.scale.set(1.10, 1.10, 1);
-  gauge.rotation.x = -0.62;
+  gauge.position.set(-0.36, -0.145, -1.03);
+  gauge.rotation.x = -0.30;
   rig.add(gauge);
   let lastShown = -1;
   function drawGauge(kmh, gear) {
@@ -710,23 +768,54 @@ function buildCarRig() {
     lastShown = kmh;
     const c = gc.getContext('2d');
     c.clearRect(0, 0, 256, 96);
-    c.fillStyle = 'rgba(8,12,16,0.94)';
+    c.fillStyle = 'rgba(6,9,12,0.96)';
     c.fillRect(0, 0, 256, 96);
-    c.strokeStyle = '#38424d'; c.lineWidth = 3; c.strokeRect(1, 1, 254, 94);
-    c.fillStyle = '#ffb24a';
-    c.font = 'bold 50px system-ui, sans-serif';
+    // tick arc
+    c.strokeStyle = 'rgba(120,150,175,0.55)'; c.lineWidth = 2;
+    for (let i = 0; i <= 10; i++) {
+      const a = Math.PI * (1.12 + i * 0.076);
+      const cx = 116, cy = 104, r1 = 52, r2 = i % 5 === 0 ? 40 : 45;
+      c.beginPath();
+      c.moveTo(cx + Math.cos(a) * r1, cy + Math.sin(a) * r1);
+      c.lineTo(cx + Math.cos(a) * r2, cy + Math.sin(a) * r2);
+      c.stroke();
+    }
+    c.fillStyle = '#ffc266';
+    c.font = 'bold 44px system-ui, sans-serif';
     c.textAlign = 'right';
-    c.fillText(String(kmh), 168, 64);
+    c.fillText(String(kmh), 150, 74);
     c.fillStyle = '#7fa8c9';
-    c.font = '16px system-ui, sans-serif';
-    c.fillText('km/h', 240, 62);
-    c.fillStyle = gear === 'R' ? '#ff6a5a' : '#9fe08a';
-    c.font = 'bold 32px system-ui, sans-serif';
+    c.font = '15px system-ui, sans-serif';
     c.textAlign = 'left';
-    c.fillText(gear, 16, 60);
+    c.fillText('km/h', 154, 74);
+    c.fillStyle = gear === 'R' ? '#ff6a5a' : '#9fe08a';
+    c.font = 'bold 26px system-ui, sans-serif';
+    c.textAlign = 'center';
+    c.fillText(gear, 216, 62);
+    c.strokeStyle = 'rgba(120,150,175,0.35)'; c.lineWidth = 2;
+    c.strokeRect(196, 38, 40, 32);
     gtex.needsUpdate = true;
   }
   drawGauge(0, 'N');
+
+  // ---- soft cabin light at night: two warm strips under the dash top
+  const ambMat = new THREE.MeshBasicMaterial({
+    color: 0xff9a3c, transparent: true, opacity: 0, depthWrite: false,
+    blending: THREE.AdditiveBlending
+  });
+  for (const sx of [-0.55, 0.30]) {
+    const amb = new THREE.Mesh(new THREE.PlaneGeometry(0.34, 0.02), ambMat);
+    amb.position.set(sx, -0.275, -0.99);
+    amb.rotation.x = -0.9;
+    rig.add(amb);
+  }
+  const glowMat = ambMat;
+
+  function setNight(n) {
+    for (const t of tints) t.m.color.copy(t.day).lerp(t.night, n);
+    ambMat.opacity = 0.42 * n;
+  }
+  setNight(0);
 
   // headlight pool on the tarmac ahead
   const beamTex = (() => {
@@ -749,18 +838,10 @@ function buildCarRig() {
   beam.renderOrder = 3;
   scene.add(beam);
 
-  // soft dashboard light at night
-  const glowMat = new THREE.MeshBasicMaterial({ color: 0xff9a3c, transparent: true, opacity: 0 });
-  const glow = new THREE.Mesh(new THREE.PlaneGeometry(0.5, 0.05), glowMat);
-  glow.position.set(-0.36, -0.235, -0.92);
-  glow.rotation.x = -0.55;
-  glow.visible = false;
-  rig.add(glow);
-
   rig.visible = false;
   camera.add(rig);
   scene.add(camera);
-  return { rig, beam, beamMat, wheel, drawGauge, glowMat };
+  return { rig, beam, beamMat, wheel, drawGauge, glowMat, setNight };
 }
 
 /* ------------------------------------------------------- cinematic capture */
