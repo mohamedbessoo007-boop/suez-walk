@@ -682,12 +682,13 @@ function buildCarRig() {
   rig.add(strip);
 
   // ---- instrument binnacle, right in front of the driver
-  const bin = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.19, 0.16), binMat);
-  bin.position.set(-0.36, -0.165, -1.12);
+  const bin = new THREE.Mesh(new THREE.BoxGeometry(0.40, 0.145, 0.035), binMat);
+  bin.position.set(-0.30, -0.155, -1.005);
+  bin.rotation.x = -0.30;
   rig.add(bin);
-  const hood = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.03, 0.20), padMat);
-  hood.position.set(-0.36, -0.075, -1.11);
-  hood.rotation.x = 0.16;
+  const hood = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.022, 0.10), padMat);
+  hood.position.set(-0.30, -0.078, -1.02);
+  hood.rotation.x = 0.28;
   rig.add(hood);
 
   // ---- centre stack with a small screen and vents
@@ -732,11 +733,7 @@ function buildCarRig() {
     rig.add(seat);
   }
 
-  // ---- steering column and wheel
-  const column = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.055, 0.30, 10), binMat);
-  column.position.set(-0.36, -0.33, -0.86);
-  column.rotation.x = Math.PI / 2 - 0.5;
-  rig.add(column);
+  // ---- steering wheel (no column: its end cap read as a black wedge over the hub)
 
   const wheel = new THREE.Group();
   const rim = new THREE.Mesh(new THREE.TorusGeometry(0.143, 0.016, 8, 22), mk(0x0e1114, 0x090b0d));
@@ -749,7 +746,7 @@ function buildCarRig() {
   const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.038, 0.038, 0.024, 10), trimMat);
   hub.rotation.x = Math.PI / 2;
   wheel.add(hub);
-  wheel.position.set(-0.36, -0.435, -0.88);
+  wheel.position.set(-0.30, -0.435, -0.88);
   wheel.rotation.x = -0.42;
   rig.add(wheel);
 
@@ -759,7 +756,7 @@ function buildCarRig() {
   const gtex = new THREE.CanvasTexture(gc);
   const gauge = new THREE.Mesh(new THREE.PlaneGeometry(0.34, 0.125),
     new THREE.MeshBasicMaterial({ map: gtex, transparent: true }));
-  gauge.position.set(-0.36, -0.145, -1.03);
+  gauge.position.set(-0.30, -0.150, -0.985);
   gauge.rotation.x = -0.30;
   rig.add(gauge);
   let lastShown = -1;
