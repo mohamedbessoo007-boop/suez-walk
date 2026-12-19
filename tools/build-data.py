@@ -7,7 +7,7 @@ Outputs:                     public/data/world.bin, public/data/labels.json
 import json, math, os, struct, sys, collections
 
 SRC = "/tmp/osm"
-OUT = os.path.join(os.path.dirname(__file__), "..", "public", "data")
+OUT = os.path.join(os.path.dirname(__file__), "..", "data")
 os.makedirs(OUT, exist_ok=True)
 
 LAT0, LON0 = 29.9700, 32.5350

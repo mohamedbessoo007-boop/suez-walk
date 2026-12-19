@@ -3,7 +3,7 @@ import fs from 'fs';
 import path from 'path';
 import puppeteer from 'puppeteer';
 
-const ROOT = path.resolve('public');
+const ROOT = path.resolve('.');
 const MIME = { '.html':'text/html', '.js':'text/javascript', '.css':'text/css', '.json':'application/json',
   '.bin':'application/octet-stream', '.gz':'application/gzip', '.png':'image/png' };
 const server = http.createServer((req, res) => {

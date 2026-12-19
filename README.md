@@ -33,10 +33,10 @@ Data © OpenStreetMap contributors, ODbL.
 ```bash
 npm install
 node tools/build-data.py      # needs raw Overpass JSON in /tmp/osm (see the script header)
-npx esbuild src/main.js --bundle --minify --format=iife --target=es2020 --outfile=public/app.js
+npx esbuild src/main.js --bundle --minify --format=iife --target=es2020 --outfile=app.js
 ```
 
-`public/` is the deployable site: `index.html`, `style.css`, `app.js`, `data/world.bin(.gz)`, `data/labels.json`.
+The repo root is the deployable site: `index.html`, `style.css`, `app.js`, `data/world.bin(.gz)`, `data/labels.json`.
 
 `tools/build-data.py` bakes the OSM extract into the compact binary the app reads, including the
 water mask, the urban-density field used for the ground texture, and the spawn point.
@@ -47,5 +47,5 @@ water mask, the urban-density field used for the ground texture, and the spawn p
 src/main.js       scene, sky, lighting, controls, cars, labels, loop
 src/world.js      data parsing, geometry building, collision
 tools/build-data.py   OSM -> world.bin
-public/           the static site
+index.html/style.css/app.js/data/   the static site (repo root)
 ```
