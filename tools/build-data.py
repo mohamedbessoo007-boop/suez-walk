@@ -329,12 +329,12 @@ def inside_building(x, z, pad=1.6):
 
 cands = []
 for r in roads:
-    if r["cls"] > 6:
+    if r["cls"] > 5:
         continue
     for i in range(len(r["pts"]) - 1):
         x, z = r["pts"][i]
         d = _m.hypot(x - tx, z - tz)
-        if d < 260:
+        if d < 400:
             cands.append((d, x, z, i, r))
 cands.sort(key=lambda c: c[0])
 spawn = None

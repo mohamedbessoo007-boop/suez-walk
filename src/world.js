@@ -318,7 +318,7 @@ export function buildCity(w, scene, mats, opts = {}) {
 
   /* roads: kerb ribbon underneath, asphalt on top */
   const roadSegs = [];
-  for (const r of w.roads) {
+  for (const r of (opts.skipRoads ? [] : w.roads)) {
     const p = r.pts, n = p.length / 2;
     const half = r.w / 2;
     const col = ROADCOL[r.cls] || ROADCOL[6];

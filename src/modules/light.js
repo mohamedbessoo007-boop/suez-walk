@@ -129,10 +129,10 @@ function poolTexture(THREE) {
   cv.width = cv.height = S;
   const c = cv.getContext('2d');
   const g = c.createRadialGradient(S / 2, S / 2, 0, S / 2, S / 2, S / 2);
-  g.addColorStop(0.0, 'rgba(255,236,196,0.95)');
-  g.addColorStop(0.35, 'rgba(255,214,150,0.45)');
-  g.addColorStop(0.7, 'rgba(255,196,120,0.11)');
-  g.addColorStop(1.0, 'rgba(255,190,110,0)');
+  g.addColorStop(0.0, 'rgba(255,198,124,0.92)');
+  g.addColorStop(0.35, 'rgba(255,170,84,0.40)');
+  g.addColorStop(0.7, 'rgba(255,150,66,0.10)');
+  g.addColorStop(1.0, 'rgba(255,140,60,0)');
   c.fillStyle = g;
   c.fillRect(0, 0, S, S);
   const t = new THREE.CanvasTexture(cv);
@@ -279,6 +279,7 @@ export function build(scene, world, THREE, opts) {
   key.shadow.camera.far = 420;
   key.shadow.bias = -0.0006;
   key.shadow.normalBias = 0.35;
+  key.shadow.camera.updateProjectionMatrix();
   group.add(key);
   group.add(key.target);
 
@@ -342,7 +343,7 @@ export function build(scene, world, THREE, opts) {
             hx, hz,
             warm: R() < 0.82 ? 1 : 0.25,                      // a few cool LED heads
             heat: 0.85 + R() * 0.3,
-            road: major ? 1 : 0
+            road: road.cls <= 4 ? 2 : (road.cls === 5 ? 1 : 0)
           });
         }
         acc = acc - len;
@@ -430,10 +431,8 @@ export function build(scene, world, THREE, opts) {
     pole.translate(0, 3.6, 0);
     const arm = new THREE.BoxGeometry(0.09, 0.09, 1.6);
     arm.translate(0, 7.05, 0.75);
-    const head = new THREE.BoxGeometry(0.46, 0.15, 0.92);
-    head.translate(0, 6.95, 1.55);
-    const g = mergeGeos(THREE, [pole, arm, head]);
-    pole.dispose(); arm.dispose(); head.dispose();
+    const g = mergeGeos(THREE, [pole, arm]);
+    pole.dispose(); arm.dispose();
     return g;
   })();
   const lampMat = new THREE.MeshLambertMaterial({ color: 0x6a6a6e });
@@ -445,10 +444,11 @@ export function build(scene, world, THREE, opts) {
 
   /* lamp heads glow as small additive quads (near, so they get a real halo) */
   const headMat = new THREE.MeshBasicMaterial({
-    color: 0xffd8a0, transparent: true, opacity: 0, depthWrite: false,
+    color: 0xffd6a0, transparent: true, opacity: 0, depthWrite: false,
     blending: THREE.AdditiveBlending, fog: true
   });
-  const headGeo = new THREE.PlaneGeometry(1.1, 1.1);
+  const headGeo = new THREE.BoxGeometry(0.42, 0.15, 0.8);
+  headGeo.translate(0, 0, 0);
   const nearHeads = new THREE.InstancedMesh(headGeo, headMat, NEAR);
   nearHeads.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   nearHeads.frustumCulled = false;
@@ -486,7 +486,7 @@ export function build(scene, world, THREE, opts) {
     const perRoad = new Map();
     for (let i = 0; i < NL; i++) {
       const L = LAMPS[i];
-      if (!L.road) continue;
+      if (L.road !== 2) continue;
       const key = Math.round(L.x * 0.5) + ':' + Math.round(L.z * 0.5); // not used, keep simple
       void key;
     }
@@ -494,7 +494,7 @@ export function build(scene, world, THREE, opts) {
     const seen = new Set();
     for (let i = 0; i < NL; i++) {
       const A = LAMPS[i];
-      if (!A.road) continue;
+      if (A.road !== 2) continue;
       let best = -1, bd = 46 * 46;
       const gx = (A.x / GCELL) | 0, gz = (A.z / GCELL) | 0;
       for (let ax = -1; ax <= 1; ax++) {
@@ -504,20 +504,21 @@ export function build(scene, world, THREE, opts) {
           for (const j of arr) {
             if (j === i) continue;
             const B = LAMPS[j];
-            if (!B.road) continue;
+            if (B.road !== 2) continue;
             const d2 = (B.x - A.x) * (B.x - A.x) + (B.z - A.z) * (B.z - A.z);
             if (d2 < bd) { bd = d2; best = j; }
           }
         }
       }
       if (best < 0) continue;
-      if (seen.size > 5200) break;
+      if (R() < 0.35) continue;
+      if (seen.size > 20000) break;
       const kk = i < best ? i + '_' + best : best + '_' + i;
       if (seen.has(kk)) continue;
       seen.add(kk);
       const B = LAMPS[best];
       const y0 = 6.2, sag = 0.9;
-      const SEG = 9;
+      const SEG = 7;
       const blue = R() < 0.86;
       for (let s = 1; s < SEG; s++) {
         const t = s / SEG;
@@ -528,7 +529,7 @@ export function build(scene, world, THREE, opts) {
         if (blue) c.setRGB(0.20, 0.42, 1.0).multiplyScalar(0.85 + R() * 0.35);
         else c.setRGB(1.0, 0.86, 0.62).multiplyScalar(0.8);
         bulbCol.push(c.r, c.g, c.b);
-        bulbSize.push(0.55);
+        bulbSize.push(1.25);
         if (s > 0) {
           const pt = (s - 1) / SEG;
           const px = A.x + (B.x - A.x) * pt;
@@ -608,7 +609,7 @@ export function build(scene, world, THREE, opts) {
             else if (kind < 0.85) c.setRGB(1.0, 0.9, 0.72);    // tungsten
             else if (kind < 0.95) c.setRGB(0.72, 0.86, 1.0);   // TV blue
             else c.setRGB(0.55, 1.0, 0.7);                     // odd green
-            const k2 = 0.22 + R() * 0.55;
+            const k2 = 0.16 + R() * 0.36;
             winC.push(c.r * k2, c.g * k2, c.b * k2);
           }
         }
@@ -639,13 +640,133 @@ export function build(scene, world, THREE, opts) {
   winMesh.frustumCulled = false;
   group.add(winMesh);
 
+
+  /* ------------------------------------------- warm spill from the windows */
+  const spillMat = new THREE.MeshBasicMaterial({
+    map: poolTexture(THREE), transparent: true, opacity: 0, depthWrite: false,
+    blending: THREE.AdditiveBlending, fog: true
+  });
+  const spillSpots = [];
+  for (const b of world.buildings) {
+    const p = b.pts, nv = p.length / 2;
+    if (nv < 3) continue;
+    let area = 0;
+    for (let i = 0; i < nv; i++) {
+      const j = (i + 1) % nv;
+      area += p[i * 2] * p[j * 2 + 1] - p[j * 2] * p[i * 2 + 1];
+    }
+    const cw = area < 0;
+    for (let i = 0; i < nv; i++) {
+      const j = (i + 1) % nv;
+      const x1 = p[i * 2], z1 = p[i * 2 + 1], x2 = p[j * 2], z2 = p[j * 2 + 1];
+      const dx = x2 - x1, dz = z2 - z1, len = Math.hypot(dx, dz);
+      if (len < 4) continue;
+      if (R() > 0.55) continue;
+      let nx = dz / len, nz = -dx / len;
+      if (cw) { nx = -nx; nz = -nz; }
+      const t = 0.2 + R() * 0.6;
+      spillSpots.push({
+        x: x1 + dx * t + nx * 2.6, z: z1 + dz * t + nz * 2.6,
+        yaw: Math.atan2(nx, nz), s: 5 + R() * 4
+      });
+      if (spillSpots.length > 2600) break;
+    }
+    if (spillSpots.length > 2600) break;
+  }
+  const spillMesh = new THREE.InstancedMesh(poolGeo, spillMat, Math.max(1, spillSpots.length));
+  {
+    const m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0);
+    for (let i = 0; i < spillSpots.length; i++) {
+      const sp = spillSpots[i];
+      q.setFromAxisAngle(up, sp.yaw);
+      m.compose(new THREE.Vector3(sp.x, 0.2, sp.z), q, new THREE.Vector3(sp.s, 1, sp.s * 1.15));
+      spillMesh.setMatrixAt(i, m);
+      c.setRGB(1.0, 0.72, 0.42);
+      spillMesh.setColorAt(i, c);
+    }
+    spillMesh.instanceMatrix.needsUpdate = true;
+    if (spillMesh.instanceColor) spillMesh.instanceColor.needsUpdate = true;
+  }
+  spillMesh.frustumCulled = false;
+  group.add(spillMesh);
+
+  /* ------------------------------------------------- headlight cones */
+  let carMeshRef = null, carN = 0;
+  const headCarMat = new THREE.MeshBasicMaterial({
+    map: poolTexture(THREE), transparent: true, opacity: 0, depthWrite: false,
+    blending: THREE.AdditiveBlending, fog: true
+  });
+  let coneMesh = null, lampDotMesh = null;
+  function findCars() {
+    if (carMeshRef) return true;
+    let found = null;
+    scene.traverse((o) => {
+      if (found || !o.isInstancedMesh || !o.geometry) return;
+      if (o.geometry.type !== 'BoxGeometry') return;
+      if (!o.instanceMatrix || o.instanceMatrix.usage !== THREE.DynamicDrawUsage) return;
+      if (o.count < 6 || o.count > 400) return;
+      let anc = o;
+      while (anc) { if (anc === group) return; anc = anc.parent; }
+      found = o;
+    });
+    if (!found) return false;
+    carMeshRef = found;
+    carN = found.count;
+    const coneGeo = new THREE.PlaneGeometry(1, 1);
+    coneGeo.rotateX(-Math.PI / 2);
+    coneGeo.translate(0, 0, 0.5);
+    coneMesh = new THREE.InstancedMesh(coneGeo, headCarMat, carN);
+    coneMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    coneMesh.frustumCulled = false;
+    coneMesh.count = carN;
+    group.add(coneMesh);
+    const dotGeo = new THREE.PlaneGeometry(0.9, 0.9);
+    lampDotMesh = new THREE.InstancedMesh(dotGeo, new THREE.MeshBasicMaterial({
+      map: glowTexture(THREE), color: 0xfff0d0, transparent: true, opacity: 0,
+      depthWrite: false, blending: THREE.AdditiveBlending, fog: true
+    }), carN * 2);
+    lampDotMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    lampDotMesh.frustumCulled = false;
+    lampDotMesh.count = carN * 2;
+    group.add(lampDotMesh);
+    return true;
+  }
+  const _cm = new THREE.Matrix4(), _cp = new THREE.Vector3(), _cq = new THREE.Quaternion(), _cs = new THREE.Vector3();
+  const _zero = new THREE.Matrix4().makeScale(0, 0, 0);
+  function updateCars() {
+    if (!carMeshRef) { if (!findCars()) return; }
+    for (let i = 0; i < carN; i++) {
+      carMeshRef.getMatrixAt(i, _cm);
+      _cp.setFromMatrixPosition(_cm);
+      _cq.setFromRotationMatrix(_cm);
+      _cs.setFromMatrixScale(_cm);
+      if (_cs.x < 0.2) { coneMesh.setMatrixAt(i, _zero); lampDotMesh.setMatrixAt(i * 2, _zero); lampDotMesh.setMatrixAt(i * 2 + 1, _zero); continue; }
+      _v.set(0, 0, _cs.z * 0.5).applyQuaternion(_cq);
+      coneMesh.setMatrixAt(i, _m.compose(
+        new THREE.Vector3(_cp.x + _v.x, 0.21, _cp.z + _v.z), _cq,
+        new THREE.Vector3(_cs.x * 1.9, 1, 14)
+      ));
+      const side = _v.set(_cs.x * 0.42, 0.55, _cs.z * 0.5).applyQuaternion(_cq);
+      lampDotMesh.setMatrixAt(i * 2, _m.compose(
+        new THREE.Vector3(_cp.x + side.x, _cp.y + side.y, _cp.z + side.z), _cq, _s.set(1, 1, 1)));
+      const side2 = _v.set(-_cs.x * 0.42, 0.55, _cs.z * 0.5).applyQuaternion(_cq);
+      lampDotMesh.setMatrixAt(i * 2 + 1, _m.compose(
+        new THREE.Vector3(_cp.x + side2.x, _cp.y + side2.y, _cp.z + side2.z), _cq, _s.set(1, 1, 1)));
+    }
+    coneMesh.instanceMatrix.needsUpdate = true;
+    lampDotMesh.instanceMatrix.needsUpdate = true;
+  }
+
   scene.add(group);
 
   /* ----------------------------------------------------------- night state */
   let night = typeof opts.night === 'number' ? opts.night : 0;
   let target = night;
 
-  function setNight(v) { target = Math.max(0, Math.min(1, v)); }
+  function setNight(v, instant) {
+    target = Math.max(0, Math.min(1, v));
+    if (instant) { night = target; apply(); }
+  }
 
   /* ------------------------------------------------------ near lamp refresh */
   const _m = new THREE.Matrix4(), _p = new THREE.Vector3(), _s = new THREE.Vector3();
@@ -683,11 +804,11 @@ export function build(scene, world, THREE, opts) {
       _m.compose(_p, _q, _s.set(1, 1, 1));
       nearLamps.setMatrixAt(i, _m);
 
-      _p.set(L.hx, 6.92, L.hz);
+      _p.set(L.hx, 6.95, L.hz);
       _m.compose(_p, _q, _s.set(1, 1, 1));
       nearHeads.setMatrixAt(i, _m);
 
-      const rad = L.road ? 11.5 : 9.0;
+      const rad = L.road ? 9.5 : 7.5;
       _p.set(L.hx, 0.22, L.hz);
       _q.setFromAxisAngle(_up, L.yaw);
       _m.compose(_p, _q, _s.set(rad, 1, rad * 1.25));
@@ -703,7 +824,7 @@ export function build(scene, world, THREE, opts) {
         const L = LAMPS[nearIdx[i]];
         pl.position.set(L.hx, 6.6, L.hz);
         pl.color.setRGB(L.warm > 0.5 ? 1.0 : 0.82, L.warm > 0.5 ? 0.70 : 0.90, L.warm > 0.5 ? 0.36 : 1.0);
-        pl.userData.base = L.warm > 0.5 ? 65 * L.heat : 38;
+        pl.userData.base = L.warm > 0.5 ? 34 * L.heat : 19;
       } else {
         pl.userData.base = 0;
       }
@@ -714,8 +835,8 @@ export function build(scene, world, THREE, opts) {
   /* ------------------------------------------------------------- update */
   const dayKey = new THREE.Color(0xffe9c4), nightKey = new THREE.Color(0x9fb6e0);
   const dayFog = new THREE.Color(0xc3d2de), nightFog = new THREE.Color(0x121b28);
-  const dayHemiSky = new THREE.Color(0xbcd7f2), nightHemiSky = new THREE.Color(0x1a2740);
-  const dayHemiGnd = new THREE.Color(0xa78d63), nightHemiGnd = new THREE.Color(0x140f0a);
+  const dayHemiSky = new THREE.Color(0xbcd7f2), nightHemiSky = new THREE.Color(0x18263f);
+  const dayHemiGnd = new THREE.Color(0xa78d63), nightHemiGnd = new THREE.Color(0x0b0d12);
   const camPos = new THREE.Vector3();
 
   function apply() {
@@ -745,20 +866,24 @@ export function build(scene, world, THREE, opts) {
     hemi.groundColor.copy(dayHemiGnd).lerp(nightHemiGnd, t);
 
     amb.intensity = 0.22 * t;
-    amb.color.setRGB(0.20 * 1.0, 0.14, 0.09);
+    amb.color.setRGB(0.10, 0.13, 0.21);
 
     fog.color.copy(dayFog).lerp(nightFog, t);
     fog.density = 0.0011 + 0.0013 * t;
 
     glowMat.uniforms.uOpacity.value = t * 1.5;
     glowMat.uniforms.uFogDensity.value = fog.density;
-    bulbPoints.material.uniforms.uOpacity.value = t * 0.9;
+    bulbPoints.material.uniforms.uOpacity.value = t * 1.5;
     bulbPoints.material.uniforms.uFogDensity.value = fog.density;
 
-    headMat.opacity = t;
-    poolMat.opacity = 0.75 * t;
-    winMat.opacity = 0.72 * t;
+    headMat.opacity = 0.3 + 0.62 * t;
+    headMat.color.setRGB(0.32 + 0.68 * t, 0.30 + 0.40 * t, 0.28 + 0.06 * t);
+    poolMat.opacity = 0.55 * t;
+    winMat.opacity = 0.5 * t;
     wireMat.opacity = 0.15 + 0.45 * t;
+    spillMat.opacity = 0.3 * t;
+    if (headCarMat) headCarMat.opacity = 0.85 * t;
+    if (lampDotMesh) lampDotMesh.material.opacity = t;
 
     for (const pl of pointLights) pl.intensity = (pl.userData.base || 0) * t;
 
@@ -785,6 +910,7 @@ export function build(scene, world, THREE, opts) {
     sky.position.copy(camPos);
     stars.position.copy(camPos);
 
+    updateCars();
     refreshTimer += dt;
     const moved = Math.hypot(camPos.x - lastRefreshX, camPos.z - lastRefreshZ);
     if (moved > 12 || refreshTimer > 2.0) {

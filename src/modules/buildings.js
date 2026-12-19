@@ -58,14 +58,14 @@ function facadeTexture(THREE) {
     g.addColorStop(0, 'rgba(80,70,58,0.10)'); g.addColorStop(1, 'rgba(80,70,58,0)');
     c.fillStyle = g; c.fillRect(r() * S, 0, 2 + r() * 9, S);
   }
-  c.fillStyle = '#b7b0a3'; c.fillRect(0, S - 15, S, 15);          // floor slab band
-  c.fillStyle = 'rgba(255,255,255,0.22)'; c.fillRect(0, S - 15, S, 3);
-  c.fillStyle = 'rgba(58,50,40,0.18)'; c.fillRect(0, S - 5, S, 5);
-  const wx = 0.20 * S, ww = 0.60 * S, wy = 0.28 * S, wh = 0.52 * S;
+  c.fillStyle = '#a9a294'; c.fillRect(0, S - 18, S, 18);          // floor slab band
+  c.fillStyle = 'rgba(255,255,255,0.20)'; c.fillRect(0, S - 18, S, 3);
+  c.fillStyle = 'rgba(48,42,34,0.34)'; c.fillRect(0, S - 7, S, 7);   // deep shadow under the slab
+  const wx = 0.17 * S, ww = 0.66 * S, wy = 0.26 * S, wh = 0.56 * S;
   c.fillStyle = 'rgba(48,42,36,0.30)'; c.fillRect(wx - 5, wy - 5, ww + 10, wh + 10);
-  c.fillStyle = '#8d8478'; c.fillRect(wx - 3, wy - 3, ww + 6, wh + 6);
+  c.fillStyle = '#6f685e'; c.fillRect(wx - 3, wy - 3, ww + 6, wh + 6);
   const g = c.createLinearGradient(wx, wy, wx, wy + wh);
-  g.addColorStop(0, '#2c3641'); g.addColorStop(0.45, '#1a222b'); g.addColorStop(1, '#3a434d');
+  g.addColorStop(0, '#232c36'); g.addColorStop(0.45, '#12181f'); g.addColorStop(1, '#2e363f');
   c.fillStyle = g; c.fillRect(wx, wy, ww, wh);
   c.fillStyle = '#9aa0a4';
   c.fillRect(wx + ww / 2 - 2, wy, 4, wh);
@@ -98,31 +98,54 @@ function railTexture(THREE) {
   return t;
 }
 
-/* shop sign atlas: 4 columns x 2 rows of painted signboards */
+/* Shop sign atlas: 4 x 4 painted signboards, each 4:1 so it maps 1:1 onto a
+   shopfront. Real Arabic shop names, the way the signs on a Suez street read.
+   If the device has no Arabic glyphs (rare), it falls back to abstract blocky
+   lettering so a sign never renders as empty boxes. */
+const SIGN_WORDS = [
+  ['مطعم', '#c8272d', '#ffffff'], ['صيدلية', '#0f6b3a', '#ffe9a8'],
+  ['بقالة', '#1b4f9c', '#ffffff'], ['مخبز', '#f2c31c', '#3a2410'],
+  ['حلاق', '#e8e4da', '#b3202a'], ['كافيه', '#7a1f4f', '#ffffff'],
+  ['سوبر ماركت', '#0d6e74', '#ffffff'], ['ملابس', '#f07d1a', '#2b1600'],
+  ['جزار', '#2b2b2b', '#ffd34d'], ['عصائر', '#b3202a', '#ffffff'],
+  ['موبايل', '#0b3d2e', '#7ff0c0'], ['أدوات منزلية', '#5a3b1e', '#ffd9a0'],
+  ['فول وطعمية', '#1f2f6b', '#ffe9a8'], ['مكتبة', '#8a8f96', '#20242a'],
+  ['عطارة', '#0f6b3a', '#ffffff'], ['جزم', '#7a1f4f', '#ffd9e6']
+];
+
 function signTexture(THREE) {
-  const W = 512, H = 256, c0 = cv(THREE, W, H), c = c0.getContext('2d');
-  c.fillStyle = '#111'; c.fillRect(0, 0, W, H);
-  const pal = [['#c8272d', '#ffffff'], ['#0f6b3a', '#ffe9a8'], ['#1b4f9c', '#ffffff'],
-               ['#f2c31c', '#3a2410'], ['#e8e4da', '#b3202a'], ['#7a1f4f', '#ffffff'],
-               ['#0d6e74', '#ffffff'], ['#f07d1a', '#2b1600']];
-  for (let i = 0; i < 8; i++) {
-    const ox = (i % 4) * 128, oy = ((i / 4) | 0) * 128;
-    const bg = pal[i][0], fg = pal[i][1];
-    c.fillStyle = bg; c.fillRect(ox, oy, 128, 128);
-    c.fillStyle = 'rgba(0,0,0,0.20)'; c.fillRect(ox, oy + 112, 128, 16);
+  const W = 512, H = 128, c0 = cv(THREE, W, H), c = c0.getContext('2d');
+  function board(i, blocks) {
+    const ox = (i % 4) * 128, oy = ((i / 4) | 0) * 32;
+    const bg = SIGN_WORDS[i][1], fg = SIGN_WORDS[i][2];
+    c.fillStyle = bg; c.fillRect(ox, oy, 128, 32);
+    c.fillStyle = 'rgba(0,0,0,0.22)'; c.fillRect(ox, oy + 28, 128, 4);
     c.fillStyle = fg;
-    let x = ox + 9;
-    const r = mulberry32(31 + i * 7);
-    while (x < ox + 108) {                       // blocky lettering
-      const w = 6 + r() * 12, h = 26 + r() * 26;
-      c.fillRect(x, oy + 52 - h / 2, w, h);
-      if (r() < 0.35) c.fillRect(x, oy + 26, w, 5);
-      x += w + 5 + r() * 6;
+    if (!blocks) {
+      c.font = 'bold 21px sans-serif';
+      c.textAlign = 'center'; c.textBaseline = 'middle';
+      c.fillText(SIGN_WORDS[i][0], ox + 64, oy + 15, 120);
+    } else {
+      const r = mulberry32(31 + i * 7);
+      let x = ox + 8;
+      while (x < ox + 110) {
+        const w = 4 + r() * 9, h = 8 + r() * 9;
+        c.fillRect(x, oy + 16 - h / 2, w, h);
+        x += w + 4 + r() * 5;
+      }
     }
-    c.beginPath(); c.arc(ox + 106, oy + 24, 8, 0, 7); c.fill();
   }
+  for (let i = 0; i < 16; i++) board(i, false);
+  // did the glyphs actually draw? (no Arabic font -> nothing but background)
+  const d = c.getImageData(2, 2, 124, 28).data;
+  let ink = 0;
+  for (let i = 0; i < d.length; i += 4) {
+    if (Math.abs(d[i] - 200) > 60 || Math.abs(d[i + 1] - 39) > 60) ink++;
+  }
+  if (ink < 120) { c.clearRect(0, 0, W, H); for (let i = 0; i < 16; i++) board(i, true); }
   const t = new THREE.CanvasTexture(c0);
   t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 8;
   return t;
 }
 
@@ -139,7 +162,16 @@ class Buf {
     this.vert(b[0], b[1], b[2], nx, ny, nz, r, g, bl, uvs[2], uvs[3], s);
     this.vert(c[0], c[1], c[2], nx, ny, nz, r, g, bl, uvs[4], uvs[5], s);
     this.vert(d[0], d[1], d[2], nx, ny, nz, r, g, bl, uvs[6], uvs[7], s);
-    this.i.push(this.v, this.v + 1, this.v + 2, this.v, this.v + 2, this.v + 3);
+    // emit the winding that agrees with the supplied normal, so no face is
+    // back-culled depending on whether the OSM ring ran clockwise
+    const e1x = b[0] - a[0], e1y = b[1] - a[1], e1z = b[2] - a[2];
+    const e2x = c[0] - b[0], e2y = c[1] - b[1], e2z = c[2] - b[2];
+    const gx = e1y * e2z - e1z * e2y, gy = e1z * e2x - e1x * e2z, gz = e1x * e2y - e1y * e2x;
+    if (gx * nx + gy * ny + gz * nz < 0) {
+      this.i.push(this.v, this.v + 2, this.v + 1, this.v, this.v + 3, this.v + 2);
+    } else {
+      this.i.push(this.v, this.v + 1, this.v + 2, this.v, this.v + 2, this.v + 3);
+    }
     this.v += 4;
   }
   tri(a, b, c, nx, ny, nz, col, seed) {
@@ -147,7 +179,11 @@ class Buf {
     this.vert(a[0], a[1], a[2], nx, ny, nz, r, g, bl, 0, 0, s);
     this.vert(b[0], b[1], b[2], nx, ny, nz, r, g, bl, 0, 0, s);
     this.vert(c[0], c[1], c[2], nx, ny, nz, r, g, bl, 0, 0, s);
-    this.i.push(this.v, this.v + 1, this.v + 2);
+    const e1x = b[0] - a[0], e1y = b[1] - a[1], e1z = b[2] - a[2];
+    const e2x = c[0] - b[0], e2y = c[1] - b[1], e2z = c[2] - b[2];
+    const gx = e1y * e2z - e1z * e2y, gy = e1z * e2x - e1x * e2z, gz = e1x * e2y - e1y * e2x;
+    if (gx * nx + gy * ny + gz * nz < 0) this.i.push(this.v, this.v + 2, this.v + 1);
+    else this.i.push(this.v, this.v + 1, this.v + 2);
     this.v += 3;
   }
   build(THREE, withSeed) {
@@ -197,7 +233,7 @@ export function build(scene, world, THREE, opts = {}) {
         vec2 cell = floor(vMapUv);
         vec2 fr = fract(vMapUv);
         float hs = fract(sin(dot(vec2(cell.x + vSeed * 137.1, cell.y + vSeed * 71.7), vec2(12.9898, 78.233))) * 43758.5453);
-        float inWin = step(0.20, fr.x) * step(fr.x, 0.80) * step(0.28, fr.y) * step(fr.y, 0.80);
+        float inWin = step(0.17, fr.x) * step(fr.x, 0.83) * step(0.26, fr.y) * step(fr.y, 0.82);
         float lit = step(hs, uNight * 0.62) * step(0.004, uNight);
         vec3 warm = mix(vec3(1.0, 0.64, 0.22), vec3(1.0, 0.90, 0.66), fract(hs * 17.31));
         diffuseColor.rgb = mix(diffuseColor.rgb, warm * 0.5, inWin * lit);
@@ -363,56 +399,67 @@ export function build(scene, world, THREE, opts = {}) {
       const facing = roadDist(mx + nxv * 1.5, mz + nzv * 1.5) < 26;
       if (!facing) continue;
 
-      /* ---- ground floor shopfront, sign band, awning ---- */
+      /* ---- ground floor: a row of shop units, each its own sign ---- */
       const gh = Math.min(3.0, h - 1.3);
-      if (gh > 1.8 && r1() < 0.74) {
-        const shut = r1() < 0.34;
-        const inner = shut ? [0.40, 0.42, 0.44] : [0.09, 0.10, 0.12];
-        t.prop.quad(
-          [x1 + nxv * 0.06, 0.05, z1 + nzv * 0.06], [x2 + nxv * 0.06, 0.05, z2 + nzv * 0.06],
-          [x2 + nxv * 0.06, gh, z2 + nzv * 0.06], [x1 + nxv * 0.06, gh, z1 + nzv * 0.06],
-          nxv, 0, nzv, inner, [0, 0, 1, 0, 1, 1, 0, 1], 0
-        );
-        if (!shut) {
+      if (gh > 1.8) {
+        const nUnits = Math.max(1, Math.round(len / (3.6 + r1() * 1.8)));
+        const uw = len / nUnits;
+        for (let k2 = 0; k2 < nUnits; k2++) {
+          if (r1() < 0.16) continue;
+          const u0 = k2 * uw + 0.12, u1 = (k2 + 1) * uw - 0.12;
+          const ax1 = x1 + ux * u0, az1 = z1 + uz * u0;
+          const ax2 = x1 + ux * u1, az2 = z1 + uz * u1;
+          const shut = r1() < 0.34;
+          const inner = shut ? [0.38, 0.40, 0.42] : [0.08, 0.09, 0.11];
           t.prop.quad(
-            [x1 + nxv * 0.11, 0.5, z1 + nzv * 0.11], [x2 + nxv * 0.11, 0.5, z2 + nzv * 0.11],
-            [x2 + nxv * 0.11, gh - 0.5, z2 + nzv * 0.11], [x1 + nxv * 0.11, gh - 0.5, z1 + nzv * 0.11],
-            nxv, 0, nzv, [0.80, 0.71, 0.48], [0, 0, 1, 0, 1, 1, 0, 1], 0
+            [ax1 + nxv * 0.06, 0.05, az1 + nzv * 0.06], [ax2 + nxv * 0.06, 0.05, az2 + nzv * 0.06],
+            [ax2 + nxv * 0.06, gh, az2 + nzv * 0.06], [ax1 + nxv * 0.06, gh, az1 + nzv * 0.06],
+            nxv, 0, nzv, inner, [0, 0, 1, 0, 1, 1, 0, 1], 0
           );
-        }
-        const cell = (r1() * 8) | 0;
-        const su = (cell % 4) * 0.25, sv = ((cell / 4) | 0) * 0.5;
-        const s0 = gh + 0.12, s1 = Math.min(h - 0.4, s0 + 0.9);
-        if (s1 > s0 + 0.3) {
-          t.sign.quad(
-            [x1 + nxv * 0.24, s0, z1 + nzv * 0.24], [x2 + nxv * 0.24, s0, z2 + nzv * 0.24],
-            [x2 + nxv * 0.24, s1, z2 + nzv * 0.24], [x1 + nxv * 0.24, s1, z1 + nzv * 0.24],
-            nxv, 0, nzv, [1, 1, 1],
-            [su, sv + 0.5, su + 0.25, sv + 0.5, su + 0.25, sv, su, sv], 0
-          );
-          stats.shops++;
-        }
-        if (r1() < 0.5) {
-          const a0 = 0.12 * len, a1 = len * (0.55 + r1() * 0.4);
-          const y0 = gh - 0.1, out = 0.95 + r1() * 0.5;
-          const ax1 = x1 + ux * a0, az1 = z1 + uz * a0;
-          const ax2 = x1 + ux * a1, az2 = z1 + uz * a1;
-          const col = [[0.72, 0.14, 0.14], [0.10, 0.42, 0.24], [0.12, 0.24, 0.55],
-                       [0.86, 0.66, 0.14], [0.80, 0.80, 0.78]][(r1() * 5) | 0];
-          const oy = 0.14;
-          t.prop.quad(
-            [ax1 + nxv * oy, y0, az1 + nzv * oy], [ax2 + nxv * oy, y0, az2 + nzv * oy],
-            [ax2 + nxv * (oy + out), y0 - 0.45, az2 + nzv * (oy + out)],
-            [ax1 + nxv * (oy + out), y0 - 0.45, az1 + nzv * (oy + out)],
-            nxv * 0.8, 0.6, nzv * 0.8, col, [0, 0, 3, 0, 3, 1, 0, 1], 0
-          );
-          t.prop.quad(
-            [ax1 + nxv * (oy + out), y0 - 0.45, az1 + nzv * (oy + out)],
-            [ax2 + nxv * (oy + out), y0 - 0.45, az2 + nzv * (oy + out)],
-            [ax2 + nxv * (oy + out), y0 - 0.78, az2 + nzv * (oy + out)],
-            [ax1 + nxv * (oy + out), y0 - 0.78, az1 + nzv * (oy + out)],
-            nxv, 0, nzv, [col[0] * 0.78, col[1] * 0.78, col[2] * 0.78], [0, 0, 3, 0, 3, 1, 0, 1], 0
-          );
+          if (shut) {
+            t.prop.quad(
+              [ax1 + nxv * 0.09, 0.1, az1 + nzv * 0.09], [ax2 + nxv * 0.09, 0.1, az2 + nzv * 0.09],
+              [ax2 + nxv * 0.09, gh - 0.1, az2 + nzv * 0.09], [ax1 + nxv * 0.09, gh - 0.1, az1 + nzv * 0.09],
+              nxv, 0, nzv, [0.30, 0.32, 0.34], [0, 0, 1, 0, 1, 1, 0, 1], 0
+            );
+          } else {
+            t.prop.quad(
+              [ax1 + nxv * 0.11, 0.45, az1 + nzv * 0.11], [ax2 + nxv * 0.11, 0.45, az2 + nzv * 0.11],
+              [ax2 + nxv * 0.11, gh - 0.55, az2 + nzv * 0.11], [ax1 + nxv * 0.11, gh - 0.55, az1 + nzv * 0.11],
+              nxv, 0, nzv, [0.82, 0.72, 0.46], [0, 0, 1, 0, 1, 1, 0, 1], 0
+            );
+          }
+          const cell = (r1() * 16) | 0;
+          const su = (cell % 4) * 0.25, sv = 1 - (((cell / 4) | 0) + 1) * 0.25;
+          const s0 = gh + 0.12, s1 = Math.min(h - 0.4, s0 + 0.9);
+          if (s1 > s0 + 0.3) {
+            t.sign.quad(
+              [ax1 + nxv * 0.24, s0, az1 + nzv * 0.24], [ax2 + nxv * 0.24, s0, az2 + nzv * 0.24],
+              [ax2 + nxv * 0.24, s1, az2 + nzv * 0.24], [ax1 + nxv * 0.24, s1, az1 + nzv * 0.24],
+              nxv, 0, nzv, [1, 1, 1],
+              [su, sv, su + 0.25, sv, su + 0.25, sv + 0.25, su, sv + 0.25], 0
+            );
+            stats.shops++;
+          }
+          if (r1() < 0.5) {
+            const y0 = gh - 0.1, out = 0.95 + r1() * 0.5;
+            const col = [[0.72, 0.14, 0.14], [0.10, 0.42, 0.24], [0.12, 0.24, 0.55],
+                         [0.86, 0.66, 0.14], [0.80, 0.80, 0.78]][(r1() * 5) | 0];
+            const oy = 0.14;
+            t.prop.quad(
+              [ax1 + nxv * oy, y0, az1 + nzv * oy], [ax2 + nxv * oy, y0, az2 + nzv * oy],
+              [ax2 + nxv * (oy + out), y0 - 0.45, az2 + nzv * (oy + out)],
+              [ax1 + nxv * (oy + out), y0 - 0.45, az1 + nzv * (oy + out)],
+              nxv * 0.8, 0.6, nzv * 0.8, col, [0, 0, 3, 0, 3, 1, 0, 1], 0
+            );
+            t.prop.quad(
+              [ax1 + nxv * (oy + out), y0 - 0.45, az1 + nzv * (oy + out)],
+              [ax2 + nxv * (oy + out), y0 - 0.45, az2 + nzv * (oy + out)],
+              [ax2 + nxv * (oy + out), y0 - 0.78, az2 + nzv * (oy + out)],
+              [ax1 + nxv * (oy + out), y0 - 0.78, az1 + nzv * (oy + out)],
+              nxv, 0, nzv, [col[0] * 0.78, col[1] * 0.78, col[2] * 0.78], [0, 0, 3, 0, 3, 1, 0, 1], 0
+            );
+          }
         }
       }
 
@@ -424,7 +471,7 @@ export function build(scene, world, THREE, opts = {}) {
           const u = (c + 0.5) * bay;
           const wx = x1 + ux * u, wz = z1 + uz * u;
           const rr = mulberry32(bi * 7919 + i * 131 + f * 37 + c * 7 + 13);
-          if (rr() < 0.28 + balconyChance * 0.26) {
+          if (rr() < 0.20 + balconyChance * 0.20) {
             const bw = Math.min(bay * 0.92, 2.1), bd = 1.0 + rr() * 0.35;
             const bx = wx + nxv * (bd / 2), bz = wz + nzv * (bd / 2);
             const yaw = Math.atan2(ux, uz);
@@ -466,17 +513,17 @@ export function build(scene, world, THREE, opts = {}) {
                 );
               }
             }
-            if (rr() < 0.30) {
+            if (rr() < 0.22) {
               pushInst(inst.ac, wx + nxv * 0.44, y + 0.44, wz + nzv * 0.44, Math.atan2(nxv, nzv), 0,
                 0.78, 0.5, 0.42, [0.80, 0.80, 0.78]);
               stats.acs++;
             }
-          } else if (rr() < 0.32) {
+          } else if (rr() < 0.26) {
             pushInst(inst.ac, wx + nxv * 0.34, y + 0.56, wz + nzv * 0.34, Math.atan2(nxv, nzv), 0,
               0.72, 0.46, 0.38, [0.78, 0.78, 0.75]);
             stats.acs++;
           }
-          if (rr() < 0.10) {
+          if (rr() < 0.07) {
             pushInst(inst.dish, wx + nxv * 0.52, y + 1.4, wz + nzv * 0.52, Math.atan2(nxv, nzv),
               0.45 + rr() * 0.3, 0.62, 0.62, 0.62, [0.86, 0.86, 0.84]);
             stats.dishes++;

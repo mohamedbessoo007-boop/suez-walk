@@ -580,8 +580,7 @@ function tick(now) {
   stars.position.copy(camera.position);
 
   for (const m of (S.modules || [])) { if (typeof m.update === 'function') m.update(dt, camera); }
-  updateCars(dt);
-  if (nightFX) nightFX.updateCars(carState);
+  if (!HAS('vehicles')) { updateCars(dt); if (nightFX) nightFX.updateCars(carState); }
   updateLabels();
 
   // smooth day/night
@@ -616,8 +615,9 @@ async function boot() {
   // ground: real Esri World Imagery, in four quadrants so the first paint needs one texture
   const GW = w.X1 - w.X0, GD = w.Z1 - w.Z0;
   const groundMats = [];
+  const SKIP_GROUND = HAS('ground');
   const groundMeshes = [];
-  for (let qy = 0; qy < 2; qy++) {
+  for (let qy = 0; qy < (SKIP_GROUND ? 0 : 2); qy++) {
     for (let qx = 0; qx < 2; qx++) {
       const gw = GW / 2, gd = GD / 2;
       const g = new THREE.PlaneGeometry(gw, gd, 1, 1);
@@ -657,15 +657,21 @@ async function boot() {
 
   prog(0.74);
   await new Promise((r) => setTimeout(r, 16));
-  S.city = buildCity(w, scene, mats, { skipLamps: HAS('light') });
+  S.city = buildCity(w, scene, mats, { skipLamps: HAS('light'), skipRoads: HAS('ground') });
   prog(0.9);
   await new Promise((r) => setTimeout(r, 16));
 
   buildLabels(w.labels || []);
   S.blocked = makeCollider(w, S.city.collide);
-  buildCars(w, S.city.roadSegs);
+  const extra = [];
+  for (const m of (S.modules || [])) if (Array.isArray(m.collide)) extra.push(...m.collide);
+  if (extra.length) {
+    const base = S.blocked;
+    S.blocked = (x, z, r) => base(x, z, r) || extra.some((b) => x > b[0] - r && x < b[2] + r && z > b[1] - r && z < b[3] + r);
+  }
+  if (!HAS('vehicles')) buildCars(w, S.city.roadSegs);
   const pois = await (await fetch('data/pois.json')).json();
-  const street = buildStreet(w, pois, (x, z) => S.blocked(x, z, 0.55), scene, { skipBuildingDressing: HAS('buildings') });
+  const street = HAS('clutter') ? { litMat: null, counts: {} } : buildStreet(w, pois, (x, z) => S.blocked(x, z, 0.55), scene, { skipBuildingDressing: HAS('buildings') });
   mats.lit = street.litMat;
   S.city.stats.props = street.counts;
   nightFX = HAS('light') ? null : buildNightFX(w, S.city, scene);
@@ -673,13 +679,13 @@ async function boot() {
   S.modules = [];
   for (const m of MODULES) {
     try {
-      const r = m.build(scene, w, THREE, { mats, spawn: w.spawn, blocked: S.blocked, city: S.city, renderer });
+      const r = m.build(scene, w, THREE, Object.assign({ mats, spawn: w.spawn, blocked: S.blocked, city: S.city, renderer, getNight: () => S.night }, m.opts || {}));
       if (r) S.modules.push({ name: m.name || 'module', ...r });
     } catch (e) { console.warn('module failed', m.name, e); }
   }
   S.city.stats.modules = S.modules.map((m) => m.name);
-  const palms = buildPalms(w, (x, z) => S.blocked(x, z, 0.6), scene);
-  const parked = buildParkedCars(w, (x, z) => S.blocked(x, z, 0.4), scene);
+  const palms = HAS('clutter') ? null : buildPalms(w, (x, z) => S.blocked(x, z, 0.6), scene);
+  const parked = (HAS('clutter') || HAS('vehicles')) ? null : buildParkedCars(w, (x, z) => S.blocked(x, z, 0.4), scene);
   S.city.stats.palms = palms ? palms.count : 0;
   S.city.stats.parked = parked ? parked.count : 0;
 
@@ -720,7 +726,7 @@ async function boot() {
   }, 120);
 
   const stats = S.city.stats;
-  window.__suez = { S, stats, renderer, scene, camera, groundMats };
+  window.__suez = { S, stats, renderer, scene, camera, groundMats, applyNight: applyTimeOfDay };
   console.log('suez ready', stats);
 }
 

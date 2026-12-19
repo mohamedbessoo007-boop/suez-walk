@@ -61,8 +61,13 @@ const fps = await page.evaluate(() => new Promise(res => {
   requestAnimationFrame(f);
 }));
 
-await page.evaluate(() => { window.__suez.S.nightTarget = 1; });
-await new Promise(r => setTimeout(r, 1600));
+await page.evaluate(() => {
+  const S = window.__suez.S;
+  S.nightTarget = 1; S.night = 1;
+  if (window.__suez.applyNight) window.__suez.applyNight(1);
+  for (const m of (S.modules || [])) if (typeof m.setNight === 'function') m.setNight(1);
+});
+await new Promise(r => setTimeout(r, 2500));
 await page.screenshot({ path: '/tmp/s4_night.png' });
 
 console.log('POS', JSON.stringify(pos1), 'FPS', fps.toFixed(1));
