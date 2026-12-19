@@ -15,7 +15,7 @@ function hash(n) {
   return x - Math.floor(x);
 }
 
-export function buildStreet(w, pois, blockedAt, scene) {
+export function buildStreet(w, pois, blockedAt, scene, opts = {}) {
   const box = [];   // {m: Matrix4, c: [r,g,b]}
   const cyl = [];   // {m, c}
   const lit = [];   // signs / lamps heads that glow at night
@@ -153,7 +153,7 @@ export function buildStreet(w, pois, blockedAt, scene) {
   }
 
   /* ---- building dressing: AC units, dishes, balconies, grilles ---- */
-  for (const b of w.buildings) {
+  for (const b of (opts.skipBuildingDressing ? [] : w.buildings)) {
     const pts = b.pts, nv = pts.length / 2;
     if (nv < 3) continue;
     const h = Math.min(b.h, 40);

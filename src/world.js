@@ -227,7 +227,7 @@ export function urbanField(w, N = 512) {
 
 /* ------------------------------------------------------------- the city */
 
-export function buildCity(w, scene, mats) {
+export function buildCity(w, scene, mats, opts = {}) {
   const cx = (w.X0 + w.X1) / 2, cz = (w.Z0 + w.Z1) / 2;
   const nx = Math.ceil((w.X1 - w.X0) / TILE), nz = Math.ceil((w.Z1 - w.Z0) / TILE);
   const tiles = new Map();
@@ -369,7 +369,7 @@ export function buildCity(w, scene, mats) {
   const lampBuf = new Buf(), headBuf = new Buf(), poolBuf = new Buf();
   const pools = [];
   const lampHeads = [];
-  for (const r of w.roads) {
+  for (const r of (opts.skipLamps ? [] : w.roads)) {
     if (r.cls > 5) continue;
     const p = r.pts, n = p.length / 2;
     let acc = 0;

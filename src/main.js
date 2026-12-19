@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { loadWorld, groundTexture, buildCity, makeCollider, isWaterAt, urbanField } from './world.js';
 import { sunPosition, sunDir, buildPalms, buildParkedCars } from './extras.js';
 import { buildStreet } from './props.js';
-import { MODULES } from './modules/manifest.js';
+import { MODULES, HAS } from './modules/manifest.js';
 
 const $ = (s) => document.querySelector(s);
 const isTouch = matchMedia('(pointer:coarse)').matches || 'ontouchstart' in window;
@@ -501,6 +501,7 @@ function applyTimeOfDay(t) {
   if (mats.building) mats.building.emissiveIntensity = 1.35 * t;
   if (mats.lit) mats.lit.opacity = 0.55 + 0.45 * t;
   if (nightFX) nightFX.set(t);
+  for (const m of (S.modules || [])) { if (typeof m.setNight === 'function') m.setNight(t); }
   if (mats.pool) mats.pool.opacity = 1.0 * t;
   starMat.opacity = Math.max(0, t * 1.25 - 0.25);
   renderer.toneMappingExposure = 0.92 - 0.18 * t;
@@ -656,7 +657,7 @@ async function boot() {
 
   prog(0.74);
   await new Promise((r) => setTimeout(r, 16));
-  S.city = buildCity(w, scene, mats);
+  S.city = buildCity(w, scene, mats, { skipLamps: HAS('light') });
   prog(0.9);
   await new Promise((r) => setTimeout(r, 16));
 
@@ -664,10 +665,10 @@ async function boot() {
   S.blocked = makeCollider(w, S.city.collide);
   buildCars(w, S.city.roadSegs);
   const pois = await (await fetch('data/pois.json')).json();
-  const street = buildStreet(w, pois, (x, z) => S.blocked(x, z, 0.55), scene);
+  const street = buildStreet(w, pois, (x, z) => S.blocked(x, z, 0.55), scene, { skipBuildingDressing: HAS('buildings') });
   mats.lit = street.litMat;
   S.city.stats.props = street.counts;
-  nightFX = buildNightFX(w, S.city, scene);
+  nightFX = HAS('light') ? null : buildNightFX(w, S.city, scene);
 
   S.modules = [];
   for (const m of MODULES) {
