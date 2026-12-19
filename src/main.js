@@ -596,6 +596,11 @@ function driveTick(dt, mx, mz) {
     S.driveSpeed *= 0.15;
   }
   S.py = 1.22;
+  camera.position.set(S.px, S.py, S.pz);
+  camera.rotation.set(0, 0, 0);
+  camera.rotateY(S.yaw);
+  camera.rotateX(S.pitch * 0.6);
+  camera.rotateZ(-steer * 0.02 * Math.min(1, Math.abs(S.driveSpeed) / 12));
 
   const rig = S.carRig;
   if (rig) {
@@ -622,26 +627,47 @@ function buildCarRig() {
   const lip = new THREE.Mesh(new THREE.BoxGeometry(1.90, 0.05, 0.22), trim);
   lip.position.set(0, -0.24, -1.40);
   rig.add(lip);
+  const dashTop = new THREE.Mesh(new THREE.BoxGeometry(1.92, 0.06, 0.55),
+    new THREE.MeshBasicMaterial({ color: 0x39404a }));
+  dashTop.position.set(0, -0.225, -1.20);
+  rig.add(dashTop);
+  const console_ = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.16, 0.30), trim);
+  console_.position.set(0, -0.30, -1.06);
+  rig.add(console_);
+  const vents = new THREE.Mesh(new THREE.BoxGeometry(0.60, 0.05, 0.03),
+    new THREE.MeshBasicMaterial({ color: 0x1b2027 }));
+  vents.position.set(0.42, -0.24, -0.96);
+  rig.add(vents);
 
   // windscreen surround
   const railB = new THREE.Mesh(new THREE.BoxGeometry(1.96, 0.05, 0.08), dark);
   railB.position.set(0, -0.21, -1.47);
   rig.add(railB);
   const railT = new THREE.Mesh(new THREE.BoxGeometry(2.02, 0.08, 0.13), dark);
-  railT.position.set(0, 0.56, -1.32);
+  railT.position.set(0, 0.32, -1.34);
   rig.add(railT);
   for (const sx of [-1, 1]) {
     const pil = new THREE.Mesh(new THREE.BoxGeometry(0.10, 0.72, 0.11), dark);
-    pil.position.set(sx * 0.91, 0.14, -1.34);
+    pil.position.set(sx * 0.91, 0.05, -1.34);
     pil.rotation.z = sx * 0.13;
     rig.add(pil);
   }
-  const roof = new THREE.Mesh(new THREE.BoxGeometry(2.04, 0.06, 0.9), trim);
-  roof.position.set(0, 0.60, -0.78);
+  const roof = new THREE.Mesh(new THREE.BoxGeometry(2.04, 0.05, 0.62), trim);
+  roof.position.set(0, 0.36, -0.30);
   rig.add(roof);
+
+  // door cards and window sills down each side
+  for (const sx of [-1, 1]) {
+    const card = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.40, 1.15), trim);
+    card.position.set(sx * 0.96, -0.44, -0.92);
+    rig.add(card);
+    const sill = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.055, 1.15), dark);
+    sill.position.set(sx * 0.96, -0.22, -0.92);
+    rig.add(sill);
+  }
   for (const sx of [-1, 1]) {
     const visor = new THREE.Mesh(new THREE.BoxGeometry(0.74, 0.025, 0.22), trim);
-    visor.position.set(sx * 0.42, 0.45, -1.28);
+    visor.position.set(sx * 0.42, 0.255, -1.28);
     visor.rotation.x = 0.14;
     rig.add(visor);
   }
@@ -649,12 +675,12 @@ function buildCarRig() {
   // interior mirror
   const mir = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.065, 0.02),
     new THREE.MeshBasicMaterial({ color: 0x39434e }));
-  mir.position.set(0.04, 0.455, -1.22);
+  mir.position.set(0.04, 0.265, -1.20);
   rig.add(mir);
 
   // steering wheel, turns with the input
   const wheel = new THREE.Group();
-  wheel.add(new THREE.Mesh(new THREE.TorusGeometry(0.165, 0.019, 8, 20),
+  wheel.add(new THREE.Mesh(new THREE.TorusGeometry(0.155, 0.018, 8, 20),
     new THREE.MeshLambertMaterial({ color: 0x101215 })));
   for (let i = 0; i < 3; i++) {
     const spoke = new THREE.Mesh(new THREE.BoxGeometry(0.30, 0.018, 0.018), trim);
@@ -664,7 +690,7 @@ function buildCarRig() {
   const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.026, 10), trim);
   hub.rotation.x = Math.PI / 2;
   wheel.add(hub);
-  wheel.position.set(-0.36, -0.30, -0.92);
+  wheel.position.set(-0.30, -0.375, -0.80);
   wheel.rotation.x = -0.50;
   rig.add(wheel);
 
@@ -674,9 +700,9 @@ function buildCarRig() {
   const gtex = new THREE.CanvasTexture(gc);
   const gauge = new THREE.Mesh(new THREE.PlaneGeometry(0.30, 0.11),
     new THREE.MeshBasicMaterial({ map: gtex, transparent: true }));
-  gauge.position.set(-0.36, -0.30, -0.945);
-  gauge.scale.set(0.78, 0.78, 1);
-  gauge.rotation.x = -0.55;
+  gauge.position.set(-0.235, -0.185, -0.965);
+  gauge.scale.set(1.10, 1.10, 1);
+  gauge.rotation.x = -0.62;
   rig.add(gauge);
   let lastShown = -1;
   function drawGauge(kmh, gear) {
