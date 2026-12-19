@@ -1049,7 +1049,7 @@ async function boot() {
     document.getElementById('intro').classList.add('hide');
     document.getElementById('btns').classList.add('hide');
     document.getElementById('hud').classList.add('hide');
-    document.getElementById('credit').style.display = 'none';
+    const _c = document.getElementById('credit'); if (_c) _c.style.display = 'none';
     window.__suez.cine = (t) => cineFrame(t);
     window.__suez.cineInfo = { total: S.cinePath ? S.cinePath.total : 0, road: S.cinePath ? S.cinePath.road : '' };
   }

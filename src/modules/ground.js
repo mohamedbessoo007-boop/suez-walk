@@ -515,10 +515,10 @@ export function build(scene, world, THREE, opts) {
       'position:fixed', 'right:8px', 'bottom:calc(8px + env(safe-area-inset-bottom))',
       'z-index:30', 'font:11px/1.35 system-ui,-apple-system,Segoe UI,Roboto,sans-serif',
       'color:#e9eef4', 'background:rgba(8,14,20,.55)', 'padding:3px 7px', 'border-radius:5px',
-      'pointer-events:none', 'letter-spacing:.1px', 'text-align:right',
+      'letter-spacing:.1px', 'text-align:right',
       'text-shadow:0 1px 2px rgba(0,0,0,.7)', 'max-width:62vw'
     ].join(';');
-    credit.innerHTML = 'Imagery &copy; Esri, Maxar, Earthstar Geographics &middot; Map data &copy; OpenStreetMap contributors';
+    credit.innerHTML = 'Esri World Imagery &copy; Esri, Maxar, Earthstar Geographics &amp; the GIS User Community &middot; Map data &copy; <a href="https://www.osmfoundation.org/wiki/Licence/Attribution_Guidelines" target="_blank" rel="noopener" style="color:#9fd0ff;pointer-events:auto">OpenStreetMap</a> contributors';
     document.body.appendChild(credit);
   }
 
