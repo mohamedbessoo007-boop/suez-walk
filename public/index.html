@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#0d1218">
+<meta name="description" content="امشي في شوارع السويس الحقيقية - محاكاة ثلاثية الأبعاد مبنية على خرائط OpenStreetMap">
+<title>السويس — امشي في الشوارع</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="app">
+  <canvas id="c"></canvas>
+
+  <div id="labels"></div>
+
+  <div id="load">
+    <div class="lt">السويس</div>
+    <div class="ls">امشي في شوارع المدينة</div>
+    <div class="lbar"><i id="lbar-fill"></i></div>
+    <div class="lm" id="load-msg">بنحمّل الخريطة…</div>
+  </div>
+
+  <div id="hud" class="hide">
+    <div id="hint" class="hint">
+      <b>WASD</b> تمشي · <b>الماوس</b> تبص حوالين · <b>Shift</b> تجري
+    </div>
+    <div id="where" class="where"></div>
+  </div>
+
+  <div id="btns" class="hide">
+    <button id="btn-time" title="النهار / الليل"><span id="btn-time-i">☀</span></button>
+    <button id="btn-help" title="مساعدة">?</button>
+  </div>
+
+  <div id="joy" class="hide"><div id="joy-knob"></div></div>
+
+  <div id="intro" class="hide">
+    <div class="card">
+      <h1>السويس</h1>
+      <p class="sub">محاكاة مشي في شوارع المدينة الحقيقية — مبنية على بيانات OpenStreetMap</p>
+      <ul>
+        <li><b>الكمبيوتر:</b> اضغط على الشاشة، وامشي بـ WASD، وبص بالماوس</li>
+        <li><b>الموبايل:</b> عصا التحكم تحت-شمال للمشي، واسحب بإصبعك على الشاشة تبص</li>
+      </ul>
+      <button id="go">ابدأ المشي</button>
+    </div>
+  </div>
+</div>
+<script src="app.js"></script>
+</body>
+</html>
