@@ -61,6 +61,10 @@ export function build(scene, world, THREE, opts) {
   let dayF = 1;
   const _fc = new THREE.Color();
   function readDay() {
+    if (typeof opts.getNight === 'function') {
+      const n = opts.getNight();
+      if (typeof n === 'number' && isFinite(n)) return Math.max(0, Math.min(1, 1 - n));
+    }
     const f = scene.fog && scene.fog.color;
     if (!f) return 1;
     const lum = 0.2126 * f.r + 0.7152 * f.g + 0.0722 * f.b;
@@ -101,8 +105,7 @@ export function build(scene, world, THREE, opts) {
   const aniso = opts.anisotropy || 8;
   const layers = (opts.layers || [
     { z: 15, r: 2, y: 0.02 },   // ~1.06 km per tile: everything the fog hides
-    { z: 17, r: 2, y: 0.06 },   // ~265 m per tile: real rooftops around you
-    { z: 19, r: 2, y: 0.10 }    // ~66 m per tile: the sharpest Esri has over Suez
+    { z: 17, r: 2, y: 0.06 }    // ~265 m per tile: real rooftops around you
   ]).map((L) => Object.assign({ slots: [], cx: 1e9, cy: 1e9 }, L));
   // nearest tiles first, so the ground under your feet sharpens before the horizon
   for (const L of layers) {
@@ -123,7 +126,7 @@ export function build(scene, world, THREE, opts) {
       mesh.frustumCulled = false;
       mesh.renderOrder = -2;
       group.add(mesh);
-      L.slots.push({ mesh, key: '', tex: null });
+      L.slots.push({ mesh, key: '', tex: null, fade: 0, alpha: 1 });
     }
   }
 
@@ -133,7 +136,7 @@ export function build(scene, world, THREE, opts) {
   const queue = [];
   let active = 0;
   const MAX_ACTIVE = opts.maxTiles || 6;
-  const MAX_CACHE = 160;
+  const MAX_CACHE = 96;      // ~34 MB of tile textures at most
   let disposed = false;
 
   function pump() {
@@ -154,11 +157,12 @@ export function build(scene, world, THREE, opts) {
         tex.needsUpdate = true;
         cache.set(job.key, tex);
         order.push(job.key);
-        while (order.length > MAX_CACHE) {
+        let guard = 0;
+        while (order.length > MAX_CACHE && guard++ < 400) {
           const old = order.shift();
           const t = cache.get(old);
           if (t && !isLive(old)) { cache.delete(old); t.dispose(); }
-          else order.push(old);
+          else if (t) order.push(old);
         }
         job.done(tex);
         pump();
@@ -348,19 +352,52 @@ export function build(scene, world, THREE, opts) {
 
   const ASPHALT = {
     1: [0.215, 0.215, 0.222], 2: [0.215, 0.215, 0.222], 3: [0.235, 0.235, 0.240],
-    4: [0.250, 0.250, 0.255], 5: [0.270, 0.268, 0.268], 6: [0.300, 0.296, 0.290],
+    4: [0.250, 0.250, 0.255], 5: [0.245, 0.243, 0.243], 6: [0.270, 0.266, 0.260],
     7: [0.325, 0.318, 0.305], 8: [0.360, 0.345, 0.322], 9: [0.400, 0.386, 0.360],
     10: [0.470, 0.450, 0.415], 11: [0.430, 0.375, 0.270]
   };
   const PAVE = [0.520, 0.495, 0.455];
   const KERB = [0.680, 0.655, 0.615];
-  const DIRT = [0.520, 0.440, 0.300];
+  const DIRT = [0.600, 0.500, 0.360];
 
   const solid = new MB();     // asphalt, pavements, kerbs, dirt
   const paintMB = new MB();   // lane paint
   const bumpMB = new MB();
 
-  let nWays = 0, nBumps = 0;
+  let nWays = 0, nBumps = 0, nZebra = 0;
+
+  // shared nodes: a vertex used by three or more ways is a real crossroads
+  const nodeWays = new Map();
+  for (const r of world.roads) {
+    if (r.bridge || r.cls > 5) continue;
+    const p = r.pts;
+    for (let i = 0; i < p.length; i += 2) {
+      const k = Math.round(p[i] * 2) + ',' + Math.round(p[i + 1] * 2);
+      let set = nodeWays.get(k);
+      if (!set) { set = new Set(); nodeWays.set(k, set); }
+      set.add(r);
+    }
+  }
+  const isCrossroads = (st, i) => {
+    const k = Math.round(st[i].x * 2) + ',' + Math.round(st[i].z * 2);
+    const set = nodeWays.get(k);
+    return !!set && set.size >= 3;
+  };
+
+  // zebra bars across a main street a few metres short of the junction
+  function zebra(mb, st, s0, half, y) {
+    const w = Math.min(half * 2 - 1.6, 9.5);
+    if (w < 3) return;
+    const bars = Math.max(3, Math.min(7, Math.round(w / 1.15)));
+    const pitch = w / bars;
+    for (let i = 0; i < bars; i++) {
+      const off = -w / 2 + pitch * (i + 0.5);
+      const a = sampleAt(st, Math.max(0, s0 - 0.55));
+      const b = sampleAt(st, s0 + 0.55);
+      paint(mb, a, b, 1.1, 0, 1.1, off, pitch * 0.52, [0.84, 0.84, 0.80], y);
+      nZebra++;
+    }
+  }
 
   for (const r of world.roads) {
     if (r.bridge) continue;                    // bridges stay with the base app
@@ -407,6 +444,13 @@ export function build(scene, world, THREE, opts) {
         dashes(paintMB, st, half * 0.52, 0.14, 3.0, 6.0, white, ay + 0.012);
         dashes(paintMB, st, -half * 0.52, 0.14, 3.0, 6.0, white, ay + 0.012);
       }
+    }
+
+    // zebra crossings at the crossroads on main streets
+    if (cls <= 5 && st.length > 1) {
+      const last = st[st.length - 1];
+      if (isCrossroads(st, 0) && last.s > 16) zebra(paintMB, st, 6.5, half, ay + 0.014);
+      if (isCrossroads(st, st.length - 1) && last.s > 16) zebra(paintMB, st, last.s - 6.5, half, ay + 0.014);
     }
 
     // speed bumps on the residential grid
@@ -482,7 +526,7 @@ export function build(scene, world, THREE, opts) {
   let frame = 0;
   const api = {
     group,
-    stats: { ways: nWays, bumps: nBumps, tiles: layers.reduce((a, L) => a + L.slots.length, 0) },
+    stats: { ways: nWays, bumps: nBumps, zebraBars: nZebra, tiles: layers.reduce((a, L) => a + L.slots.length, 0) },
     update(dt, camera) {
       if (!camera) return;
       const p = camera.position;

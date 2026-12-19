@@ -1,0 +1,24 @@
+import http from 'http'; import fs from 'fs'; import path from 'path'; import puppeteer from 'puppeteer';
+const ROOT = path.resolve('.');
+const MIME={'.html':'text/html','.js':'text/javascript','.css':'text/css','.json':'application/json','.bin':'application/octet-stream','.gz':'application/gzip','.webp':'image/webp'};
+const server=http.createServer((q,r)=>{let p=decodeURIComponent(q.url.split('?')[0]);if(p==='/')p='/index.html';const f=path.join(ROOT,p);
+ if(!fs.existsSync(f)||fs.statSync(f).isDirectory()){r.writeHead(404);return r.end('x');}
+ r.writeHead(200,{'Content-Type':MIME[path.extname(f)]||'application/octet-stream','Content-Encoding':f.endsWith('.gz')?'gzip':'identity'});fs.createReadStream(f).pipe(r);});
+await new Promise(r=>server.listen(8096,r));
+const b=await puppeteer.launch({headless:'new',args:['--no-sandbox','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
+const p=await b.newPage(); await p.setViewport({width:640,height:1136});
+p.on('pageerror',e=>console.log('PAGEERROR',e.message));
+await p.goto('http://127.0.0.1:8096/');
+await p.waitForFunction('window.__suez!==undefined',{timeout:120000});
+await p.evaluate(()=>document.querySelector('#go').click());
+await new Promise(r=>setTimeout(r,400));
+const start=await p.evaluate(()=>{const S=window.__suez.S;S.mode='drive';S.driveSpeed=0;S.py=1.22;if(S.carRig)S.carRig.rig.visible=true;return {x:S.px,z:S.pz,yaw:S.yaw};});
+await p.evaluate(()=>{window.__suez.S.keys.KeyW=true;});
+await new Promise(r=>setTimeout(r,4000));
+const mid=await p.evaluate(()=>{const S=window.__suez.S;return {x:S.px,z:S.pz,speed:S.driveSpeed,onRoad:S.roadTest(S.px,S.pz,0.6),mode:S.mode};});
+await p.evaluate(()=>{window.__suez.S.keys.KeyW=false;window.__suez.S.nightTarget=1;window.__suez.S.night=1;window.__suez.applyNight(1);for(const m of window.__suez.S.modules)if(m.setNight)m.setNight(1,true);});
+await new Promise(r=>setTimeout(r,1200));
+await p.screenshot({path:'/tmp/drive_night.png'});
+console.log('start',JSON.stringify(start));
+console.log('after 4s throttle',JSON.stringify(mid),'moved',Math.hypot(mid.x-start.x,mid.z-start.z).toFixed(1),'m');
+await b.close(); server.close();

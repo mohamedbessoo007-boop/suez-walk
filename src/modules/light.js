@@ -123,6 +123,29 @@ function glowTexture(THREE) {
   return t;
 }
 
+function streakTexture(THREE) {
+  const W = 64, H = 128;
+  const cv = document.createElement('canvas');
+  cv.width = W; cv.height = H;
+  const c = cv.getContext('2d');
+  c.clearRect(0, 0, W, H);
+  for (let y = 0; y < H; y++) {
+    const ty = y / (H - 1);
+    const along = Math.pow(1 - Math.abs(ty * 2 - 1), 1.6);
+    for (let x = 0; x < W; x++) {
+      const tx = x / (W - 1);
+      const across = Math.exp(-Math.pow((tx - 0.5) * 5.2, 2));
+      const a = along * across * 0.85;
+      if (a < 0.004) continue;
+      c.fillStyle = 'rgba(255,186,104,' + a.toFixed(3) + ')';
+      c.fillRect(x, y, 1, 1);
+    }
+  }
+  const t = new THREE.CanvasTexture(cv);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
 function poolTexture(THREE) {
   const S = 128;
   const cv = document.createElement('canvas');
@@ -298,6 +321,21 @@ export function build(scene, world, THREE, opts) {
     });
   }
 
+  function scanShadowCasters() {
+    if (opts.shadows === false) return;
+    const mine = new Set();
+    group.traverse((o) => mine.add(o));
+    scene.traverse((o) => {
+      if (!o.isMesh || mine.has(o) || !o.geometry || o.castShadow) return;
+      if (o.geometry.type === 'PlaneGeometry') { o.receiveShadow = true; return; }
+      if (!o.geometry.boundingBox) o.geometry.computeBoundingBox();
+      const bb = o.geometry.boundingBox;
+      if (bb && bb.max.y > 4.0) o.castShadow = true;
+      o.receiveShadow = true;
+    });
+  }
+  let shadowScans = 0;
+
   /* --------------------------------------------------------------- fog */
   const fog = new THREE.FogExp2(0x131c28, 0.0028);
   scene.fog = fog;
@@ -312,6 +350,7 @@ export function build(scene, world, THREE, opts) {
   }
 
   /* -------------------------------------------------------------- lamps */
+  const SPAWN = (world.spawn && typeof world.spawn.x === 'number') ? world.spawn : null;
   const LAMPS = [];   // x, z, yaw, hx, hz, warm(0..1), heat
   const MAX_LAMPS = 30000;
   for (const road of world.roads) {
@@ -339,7 +378,7 @@ export function build(scene, world, THREE, opts) {
           if (LAMPS.length >= MAX_LAMPS) break;
           const hx = px - nxv * 1.25, hz = pz - nzv * 1.25;   // head hangs over the kerb
           LAMPS.push({
-            x: px, z: pz, yaw: Math.atan2(-nxv, -nzv),
+            x: px, z: pz, yaw: Math.atan2(-nxv, -nzv), dx: ux, dz: uz,
             hx, hz,
             warm: R() < 0.82 ? 1 : 0.25,                      // a few cool LED heads
             heat: 0.85 + R() * 0.3,
@@ -351,6 +390,50 @@ export function build(scene, world, THREE, opts) {
       }
     }
   }
+  // Nothing may stand in the walker's face at the start of the walk. Any pole closer
+  // than 8 m to the spawn point is slid along its own kerb line out to 9.5 m, so the
+  // street stays lit by the same lamp instead of going dark.
+  if (SPAWN) {
+    for (const L of LAMPS) {
+      const dx = L.x - SPAWN.x, dz = L.z - SPAWN.z;
+      if (dx * dx + dz * dz >= 64) continue;
+      let along = dx * L.dx + dz * L.dz;
+      if (Math.abs(along) < 0.01) along = 0.01;
+      const shift = (along >= 0 ? 1 : -1) * 9.5 - along;
+      L.x += L.dx * shift; L.z += L.dz * shift;
+      L.hx += L.dx * shift; L.hz += L.dz * shift;
+    }
+  }
+
+
+  // The opening frame should be a lit street. If nothing is lit within 30 m ahead of the
+  // spawn, stand a lamp on each kerb 11 m up the road, so the first thing the walker
+  // sees is warm light on the asphalt.
+  if (SPAWN) {
+    const fx = -Math.sin(SPAWN.h || 0), fz = -Math.cos(SPAWN.h || 0);
+    let lit = false;
+    for (const L of LAMPS) {
+      const dx = L.x - SPAWN.x, dz = L.z - SPAWN.z;
+      const d = Math.hypot(dx, dz);
+      if (d < 30 && (dx * fx + dz * fz) > 0.55 * d) { lit = true; break; }
+    }
+    if (!lit) {
+      // stand them on the kerb line of the view axis: 12 m ahead, either side
+      const nxv = -fz, nzv = fx;
+      for (const side of [1, -1]) {
+        const px = SPAWN.x + fx * 12 + nxv * 4.4 * side;
+        const pz = SPAWN.z + fz * 12 + nzv * 4.4 * side;
+        if (isWater(px, pz)) continue;
+        LAMPS.push({
+          x: px, z: pz, dx: fx, dz: fz,
+          yaw: Math.atan2(-nxv * side, -nzv * side),
+          hx: px - nxv * 1.25 * side, hz: pz - nzv * 1.25 * side,
+          warm: 1, heat: 1, road: 1
+        });
+      }
+    }
+  }
+
   const NL = LAMPS.length;
 
   /* spatial grid so the near-lamp refresh is cheap */
@@ -462,6 +545,16 @@ export function build(scene, world, THREE, opts) {
   });
   const poolGeo = new THREE.PlaneGeometry(1, 1);
   poolGeo.rotateX(-Math.PI / 2);
+  const streakMat = new THREE.MeshBasicMaterial({
+    map: streakTexture(THREE), transparent: true, opacity: 0, depthWrite: false,
+    blending: THREE.AdditiveBlending, fog: true
+  });
+  const nearStreaks = new THREE.InstancedMesh(poolGeo, streakMat, NEAR);
+  nearStreaks.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  nearStreaks.frustumCulled = false;
+  nearStreaks.count = 0;
+  group.add(nearStreaks);
+
   const nearPools = new THREE.InstancedMesh(poolGeo, poolMat, NEAR);
   nearPools.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   nearPools.frustumCulled = false;
@@ -733,8 +826,14 @@ export function build(scene, world, THREE, opts) {
   }
   const _cm = new THREE.Matrix4(), _cp = new THREE.Vector3(), _cq = new THREE.Quaternion(), _cs = new THREE.Vector3();
   const _zero = new THREE.Matrix4().makeScale(0, 0, 0);
+  let carTries = 0;
   function updateCars() {
-    if (!carMeshRef) { if (!findCars()) return; }
+    if (!carMeshRef) {
+      if (carTries > 400) return;
+      carTries++;
+      if (carTries > 1 && carTries % 30 !== 0) return;
+      if (!findCars()) return;
+    }
     for (let i = 0; i < carN; i++) {
       carMeshRef.getMatrixAt(i, _cm);
       _cp.setFromMatrixPosition(_cm);
@@ -814,6 +913,15 @@ export function build(scene, world, THREE, opts) {
       _m.compose(_p, _q, _s.set(rad, 1, rad * 1.25));
       nearPools.setMatrixAt(i, _m);
     }
+    nearStreaks.count = n;
+    for (let i = 0; i < n; i++) {
+      const L = LAMPS[nearIdx[i]];
+      _p.set(L.hx, 0.24, L.hz);
+      _q.setFromAxisAngle(_up, L.yaw + Math.PI / 2);
+      _m.compose(_p, _q, _s.set(L.road ? 3.0 : 2.3, 1, L.road ? 16 : 12));
+      nearStreaks.setMatrixAt(i, _m);
+    }
+    nearStreaks.instanceMatrix.needsUpdate = true;
     nearLamps.instanceMatrix.needsUpdate = true;
     nearHeads.instanceMatrix.needsUpdate = true;
     nearPools.instanceMatrix.needsUpdate = true;
@@ -879,6 +987,7 @@ export function build(scene, world, THREE, opts) {
     headMat.opacity = 0.3 + 0.62 * t;
     headMat.color.setRGB(0.32 + 0.68 * t, 0.30 + 0.40 * t, 0.28 + 0.06 * t);
     poolMat.opacity = 0.55 * t;
+    streakMat.opacity = 0.3 * t;
     winMat.opacity = 0.5 * t;
     wireMat.opacity = 0.15 + 0.45 * t;
     spillMat.opacity = 0.3 * t;
@@ -911,6 +1020,7 @@ export function build(scene, world, THREE, opts) {
     stars.position.copy(camPos);
 
     updateCars();
+    if (shadowScans < 3) { shadowScans++; if (shadowScans === 2) scanShadowCasters(); }
     refreshTimer += dt;
     const moved = Math.hypot(camPos.x - lastRefreshX, camPos.z - lastRefreshZ);
     if (moved > 12 || refreshTimer > 2.0) {

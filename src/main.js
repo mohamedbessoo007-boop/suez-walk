@@ -6,6 +6,7 @@ import { MODULES, HAS } from './modules/manifest.js';
 
 const $ = (s) => document.querySelector(s);
 const isTouch = matchMedia('(pointer:coarse)').matches || 'ontouchstart' in window;
+const CINE = new URLSearchParams(location.search).has('cine');
 
 /* ---------------------------------------------------------------- state */
 const S = {
@@ -16,7 +17,11 @@ const S = {
   night: 0, nightTarget: 0,
   bob: 0, walkPhase: 0,
   world: null, blocked: null, city: null,
-  running: false
+  running: false,
+  mode: 'walk',
+  driveSpeed: 0,
+  roadTest: null,
+  carRig: null
 };
 
 /* --------------------------------------------------------------- render */
@@ -525,6 +530,285 @@ function updateHud() {
   $('#where').textContent = nm || 'السويس';
 }
 
+
+
+/* ------------------------------------------------------------- driving */
+function buildRoadIndex(w) {
+  const CELL = 60;
+  const m = new Map();
+  for (const r of w.roads) {
+    if (r.cls > 7) continue;
+    const p = r.pts;
+    for (let i = 0; i < p.length - 2; i += 2) {
+      const x1 = p[i], z1 = p[i + 1], x2 = p[i + 2], z2 = p[i + 3];
+      const k = (Math.floor((x1 + x2) / 2 / CELL) * 73856093) ^ (Math.floor((z1 + z2) / 2 / CELL) * 19349663);
+      let a = m.get(k);
+      if (!a) { a = []; m.set(k, a); }
+      a.push(x1, z1, x2, z2, r.w);
+    }
+  }
+  return { CELL, m };
+}
+
+function makeRoadTest(idx) {
+  const CELL = idx.CELL;
+  return function onRoad(x, z, tol) {
+    const gx = Math.floor(x / CELL), gz = Math.floor(z / CELL);
+    for (let dx = -1; dx <= 1; dx++) {
+      for (let dz = -1; dz <= 1; dz++) {
+        const a = idx.m.get((gx + dx) * 73856093 ^ (gz + dz) * 19349663);
+        if (!a) continue;
+        for (let i = 0; i < a.length; i += 5) {
+          const x1 = a[i], z1 = a[i + 1], x2 = a[i + 2], z2 = a[i + 3], w = a[i + 4];
+          const vx = x2 - x1, vz = z2 - z1;
+          const L2 = vx * vx + vz * vz || 1;
+          let t = ((x - x1) * vx + (z - z1) * vz) / L2;
+          t = t < 0 ? 0 : t > 1 ? 1 : t;
+          const px = x1 + vx * t, pz = z1 + vz * t;
+          if (Math.hypot(x - px, z - pz) <= w / 2 + 1.4 + tol) return true;
+        }
+      }
+    }
+    return false;
+  };
+}
+
+function driveTick(dt, mx, mz) {
+  const throttle = mz;
+  const steer = -mx;
+  if (throttle > 0) S.driveSpeed += 7.5 * dt;
+  else if (throttle < 0) S.driveSpeed -= (S.driveSpeed > 0 ? 16 : 6) * dt;
+  else S.driveSpeed *= Math.pow(0.35, dt);
+  S.driveSpeed = Math.max(-7, Math.min(24, S.driveSpeed));
+  if (Math.abs(S.driveSpeed) < 0.12 && !throttle) S.driveSpeed = 0;
+
+  const grip = Math.min(1, Math.abs(S.driveSpeed) / 7);
+  const rate = 1.35 * grip * (S.driveSpeed < 0 ? -1 : 1);
+  S.yaw += steer * rate * dt * (1 - Math.min(0.45, Math.abs(S.driveSpeed) / 70));
+
+  const fx = -Math.sin(S.yaw), fz = -Math.cos(S.yaw);
+  const nx = S.px + fx * S.driveSpeed * dt;
+  const nz = S.pz + fz * S.driveSpeed * dt;
+
+  if (S.roadTest(nx, nz, 1.2) && !S.blocked(nx, nz, 0.45)) {
+    S.px = nx; S.pz = nz;
+  } else {
+    S.driveSpeed *= 0.15;
+  }
+  S.py = 1.22;
+
+  const rig = S.carRig;
+  if (rig) {
+    rig.beam.position.set(S.px + fx * 12, 0.2, S.pz + fz * 12);
+    rig.beam.rotation.z = -S.yaw;
+    rig.beamMat.opacity = 0.25 + 0.75 * S.night;
+    rig.wheel.rotation.z = steer * 1.6;
+    const kmh = Math.round(Math.abs(S.driveSpeed) * 3.6);
+    rig.drawGauge(kmh, S.driveSpeed < -0.2 ? 'R' : (Math.abs(S.driveSpeed) < 0.2 ? 'N' : 'D'));
+    rig.glowMat.opacity = 0.6 * S.night;
+  }
+}
+
+function buildCarRig() {
+  const rig = new THREE.Group();
+  const dark = new THREE.MeshBasicMaterial({ color: 0x232830 });
+  const trim = new THREE.MeshBasicMaterial({ color: 0x3a4149 });
+  const dashMat = new THREE.MeshBasicMaterial({ color: 0x2a3038 });
+
+  // dashboard: sits below the sight line, its top lip just under the glass
+  const dash = new THREE.Mesh(new THREE.BoxGeometry(1.96, 1.15, 0.72), dashMat);
+  dash.position.set(0, -0.80, -1.32);
+  rig.add(dash);
+  const lip = new THREE.Mesh(new THREE.BoxGeometry(1.90, 0.05, 0.22), trim);
+  lip.position.set(0, -0.24, -1.40);
+  rig.add(lip);
+
+  // windscreen surround
+  const railB = new THREE.Mesh(new THREE.BoxGeometry(1.96, 0.05, 0.08), dark);
+  railB.position.set(0, -0.21, -1.47);
+  rig.add(railB);
+  const railT = new THREE.Mesh(new THREE.BoxGeometry(2.02, 0.08, 0.13), dark);
+  railT.position.set(0, 0.56, -1.32);
+  rig.add(railT);
+  for (const sx of [-1, 1]) {
+    const pil = new THREE.Mesh(new THREE.BoxGeometry(0.10, 0.72, 0.11), dark);
+    pil.position.set(sx * 0.91, 0.14, -1.34);
+    pil.rotation.z = sx * 0.13;
+    rig.add(pil);
+  }
+  const roof = new THREE.Mesh(new THREE.BoxGeometry(2.04, 0.06, 0.9), trim);
+  roof.position.set(0, 0.60, -0.78);
+  rig.add(roof);
+  for (const sx of [-1, 1]) {
+    const visor = new THREE.Mesh(new THREE.BoxGeometry(0.74, 0.025, 0.22), trim);
+    visor.position.set(sx * 0.42, 0.45, -1.28);
+    visor.rotation.x = 0.14;
+    rig.add(visor);
+  }
+
+  // interior mirror
+  const mir = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.065, 0.02),
+    new THREE.MeshBasicMaterial({ color: 0x39434e }));
+  mir.position.set(0.04, 0.455, -1.22);
+  rig.add(mir);
+
+  // steering wheel, turns with the input
+  const wheel = new THREE.Group();
+  wheel.add(new THREE.Mesh(new THREE.TorusGeometry(0.165, 0.019, 8, 20),
+    new THREE.MeshLambertMaterial({ color: 0x101215 })));
+  for (let i = 0; i < 3; i++) {
+    const spoke = new THREE.Mesh(new THREE.BoxGeometry(0.30, 0.018, 0.018), trim);
+    spoke.rotation.z = i * Math.PI / 3;
+    wheel.add(spoke);
+  }
+  const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.026, 10), trim);
+  hub.rotation.x = Math.PI / 2;
+  wheel.add(hub);
+  wheel.position.set(-0.36, -0.30, -0.92);
+  wheel.rotation.x = -0.50;
+  rig.add(wheel);
+
+  // instrument cluster behind the wheel
+  const gc = document.createElement('canvas');
+  gc.width = 256; gc.height = 96;
+  const gtex = new THREE.CanvasTexture(gc);
+  const gauge = new THREE.Mesh(new THREE.PlaneGeometry(0.30, 0.11),
+    new THREE.MeshBasicMaterial({ map: gtex, transparent: true }));
+  gauge.position.set(-0.36, -0.30, -0.945);
+  gauge.scale.set(0.78, 0.78, 1);
+  gauge.rotation.x = -0.55;
+  rig.add(gauge);
+  let lastShown = -1;
+  function drawGauge(kmh, gear) {
+    if (kmh === lastShown) return;
+    lastShown = kmh;
+    const c = gc.getContext('2d');
+    c.clearRect(0, 0, 256, 96);
+    c.fillStyle = 'rgba(8,12,16,0.94)';
+    c.fillRect(0, 0, 256, 96);
+    c.strokeStyle = '#38424d'; c.lineWidth = 3; c.strokeRect(1, 1, 254, 94);
+    c.fillStyle = '#ffb24a';
+    c.font = 'bold 50px system-ui, sans-serif';
+    c.textAlign = 'right';
+    c.fillText(String(kmh), 168, 64);
+    c.fillStyle = '#7fa8c9';
+    c.font = '16px system-ui, sans-serif';
+    c.fillText('km/h', 240, 62);
+    c.fillStyle = gear === 'R' ? '#ff6a5a' : '#9fe08a';
+    c.font = 'bold 32px system-ui, sans-serif';
+    c.textAlign = 'left';
+    c.fillText(gear, 16, 60);
+    gtex.needsUpdate = true;
+  }
+  drawGauge(0, 'N');
+
+  // headlight pool on the tarmac ahead
+  const beamTex = (() => {
+    const S2 = 128, cv = document.createElement('canvas');
+    cv.width = cv.height = S2;
+    const c = cv.getContext('2d');
+    const g = c.createRadialGradient(S2 / 2, S2 * 0.62, 0, S2 / 2, S2 * 0.62, S2 / 2);
+    g.addColorStop(0, 'rgba(255,246,220,0.95)');
+    g.addColorStop(0.45, 'rgba(255,238,200,0.34)');
+    g.addColorStop(1, 'rgba(255,230,180,0)');
+    c.fillStyle = g; c.fillRect(0, 0, S2, S2);
+    return new THREE.CanvasTexture(cv);
+  })();
+  const beamMat = new THREE.MeshBasicMaterial({
+    map: beamTex, transparent: true, opacity: 0, depthWrite: false,
+    blending: THREE.AdditiveBlending, fog: true
+  });
+  const beam = new THREE.Mesh(new THREE.PlaneGeometry(15, 34), beamMat);
+  beam.rotation.x = -Math.PI / 2;
+  beam.renderOrder = 3;
+  scene.add(beam);
+
+  // soft dashboard light at night
+  const glowMat = new THREE.MeshBasicMaterial({ color: 0xff9a3c, transparent: true, opacity: 0 });
+  const glow = new THREE.Mesh(new THREE.PlaneGeometry(0.5, 0.05), glowMat);
+  glow.position.set(-0.36, -0.235, -0.92);
+  glow.rotation.x = -0.55;
+  glow.visible = false;
+  rig.add(glow);
+
+  rig.visible = false;
+  camera.add(rig);
+  scene.add(camera);
+  return { rig, beam, beamMat, wheel, drawGauge, glowMat };
+}
+
+/* ------------------------------------------------------- cinematic capture */
+function setupCine() {
+  // pick the longest primary/secondary street near the spawn: those carry lamps and festoons
+  const w = S.world;
+  // score streets by how built-up they are: a lit city street, not a desert highway
+  const bc = w.buildings.map((b) => {
+    let sx = 0, sz = 0;
+    for (let i = 0; i < b.pts.length; i += 2) { sx += b.pts[i]; sz += b.pts[i + 1]; }
+    return [sx / (b.pts.length / 2), sz / (b.pts.length / 2)];
+  });
+  let best = null;
+  for (const r of w.roads) {
+    if (r.cls < 3 || r.cls > 5) continue;
+    const p = r.pts;
+    let len = 0;
+    for (let i = 0; i < p.length - 2; i += 2) len += Math.hypot(p[i + 2] - p[i], p[i + 3] - p[i + 1]);
+    if (len < 200) continue;
+    let near = 0;
+    for (let i = 0; i < p.length; i += 2) {
+      const x = p[i], z = p[i + 1];
+      for (const [bx, bz] of bc) if ((bx - x) ** 2 + (bz - z) ** 2 < 45 * 45) near++;
+    }
+    const score = near + len * 0.02;
+    if (!best || score > best.score) best = { score, r, len, near };
+  }
+  if (!best) return null;
+  const p = best.r.pts;
+  const pts = [];
+  let total = 0;
+  for (let i = 0; i < p.length - 2; i += 2) {
+    pts.push({ x: p[i], z: p[i + 1], s: total });
+    total += Math.hypot(p[i + 2] - p[i], p[i + 3] - p[i + 1]);
+  }
+  pts.push({ x: p[p.length - 2], z: p[p.length - 1], s: total });
+
+  const at = (s) => {
+    let i = 0;
+    while (i < pts.length - 2 && pts[i + 1].s < s) i++;
+    const a = pts[i], b = pts[i + 1];
+    const seg = Math.max(0.001, b.s - a.s);
+    const t = Math.max(0, Math.min(1, (s - a.s) / seg));
+    return { x: a.x + (b.x - a.x) * t, z: a.z + (b.z - a.z) * t,
+             dx: (b.x - a.x) / seg, dz: (b.z - a.z) / seg };
+  };
+  return { at, total, road: w.names[best.r.ni] || '', cls: best.r.cls };
+}
+
+function cineFrame(t) {
+  const c = S.cinePath;
+  if (!c) return false;
+  const speed = 8.5;
+  let s = (t * speed) % Math.max(1, c.total);
+  const q = c.at(s);
+  const ahead = c.at(Math.min(c.total, s + 14));
+  const yaw = Math.atan2(ahead.x - q.x, ahead.z - q.z) + Math.PI;
+  const sway = Math.sin(t * 1.7) * 0.006 + Math.sin(t * 0.63) * 0.004;
+  const heave = Math.sin(t * 3.1) * 0.012;
+  camera.position.set(q.x + Math.sin(t * 0.9) * 0.25, 1.52 + heave, q.z);
+  camera.rotation.set(0, 0, 0);
+  camera.rotateY(yaw + sway);
+  camera.rotateX(-0.03 + Math.sin(t * 1.1) * 0.004);
+  sky.position.copy(camera.position);
+  stars.position.copy(camera.position);
+  const dt = 1 / 30;
+  for (const m of (S.modules || [])) {
+    if (typeof m.setNight === 'function') m.setNight(1, true);
+    if (typeof m.update === 'function') m.update(dt, camera);
+  }
+  renderer.render(scene, camera);
+  return true;
+}
+
 /* ----------------------------------------------------------------- loop */
 let last = 0;
 const _fwd = new THREE.Vector3(), _right = new THREE.Vector3();
@@ -548,6 +832,7 @@ function tick(now) {
   if (S.keys.KeyD || S.keys.ArrowRight) mx += 1;
   if (joyActive) { mz += -joyVec.y; mx += joyVec.x; }
 
+  if (S.mode === 'drive') { driveTick(dt, mx, mz); } else {
   const run = S.keys.ShiftLeft || S.keys.ShiftRight;
   const speed = run ? 7.4 : 3.35;
   let dx = _fwd.x * mz + _right.x * mx;
@@ -575,6 +860,7 @@ function tick(now) {
   camera.rotation.set(0, 0, 0);
   camera.rotateY(S.yaw);
   camera.rotateX(S.pitch);
+  }
 
   sky.position.copy(camera.position);
   stars.position.copy(camera.position);
@@ -663,6 +949,8 @@ async function boot() {
 
   buildLabels(w.labels || []);
   S.blocked = makeCollider(w, S.city.collide);
+  S.roadTest = makeRoadTest(buildRoadIndex(w));
+  S.carRig = buildCarRig();
   const extra = [];
   for (const m of (S.modules || [])) if (Array.isArray(m.collide)) extra.push(...m.collide);
   if (extra.length) {
@@ -721,12 +1009,24 @@ async function boot() {
   setTimeout(() => {
     $('#load').style.opacity = '0';
     setTimeout(() => $('#load').classList.add('hide'), 500);
-    $('#intro').classList.remove('hide');
-    $('#btns').classList.remove('hide');
+    if (!CINE) { $('#intro').classList.remove('hide'); $('#btns').classList.remove('hide'); }
   }, 120);
 
   const stats = S.city.stats;
-  window.__suez = { S, stats, renderer, scene, camera, groundMats, applyNight: applyTimeOfDay };
+  window.__suez = { S, stats, renderer, scene, camera, groundMats, applyNight: applyTimeOfDay, driveTick };
+  if (CINE) {
+    S.cinePath = setupCine();
+    S.running = false;
+    S.night = 1; S.nightTarget = 1;
+    applyTimeOfDay(1);
+    for (const m of (S.modules || [])) { if (typeof m.setNight === 'function') m.setNight(1); }
+    document.getElementById('intro').classList.add('hide');
+    document.getElementById('btns').classList.add('hide');
+    document.getElementById('hud').classList.add('hide');
+    document.getElementById('credit').style.display = 'none';
+    window.__suez.cine = (t) => cineFrame(t);
+    window.__suez.cineInfo = { total: S.cinePath ? S.cinePath.total : 0, road: S.cinePath ? S.cinePath.road : '' };
+  }
   console.log('suez ready', stats);
 }
 
@@ -743,6 +1043,18 @@ $('#go').addEventListener('click', () => {
 $('#btn-time').addEventListener('click', () => {
   S.nightTarget = S.nightTarget > 0.5 ? 0 : 1;
   $('#btn-time-i').textContent = S.nightTarget > 0.5 ? '☾' : '☀';
+});
+
+$('#btn-mode').addEventListener('click', () => {
+  S.mode = S.mode === 'drive' ? 'walk' : 'drive';
+  $('#btn-mode-i').textContent = S.mode === 'drive' ? '🚗' : '🚶';
+  S.driveSpeed = 0;
+  S.py = S.mode === 'drive' ? 1.22 : 1.68;
+  if (S.carRig) S.carRig.rig.visible = S.mode === 'drive';
+  camera.fov = S.mode === 'drive' ? 80 : 72;
+  camera.updateProjectionMatrix();
+  if (S.mode === 'drive' && S.carRig) S.carRig.rig.visible = true;
+  if (S.carRig && S.mode !== 'drive') S.carRig.beamMat.opacity = 0;
 });
 
 $('#btn-help').addEventListener('click', () => {
